@@ -12,6 +12,8 @@
   </p>
 
   <p>
+    <a href="https://x0pa.github.io/BloodBank/">Website</a> ·
+    <a href="https://x0pa.github.io/BloodBank/webapp/index.html">Try in browser</a> ·
     <a href="https://github.com/x0pa/BloodBank/releases">Releases</a> ·
     <a href="https://github.com/x0pa/BloodBank/actions">Builds</a> ·
     <a href="#build-from-source">Build from source</a> ·
