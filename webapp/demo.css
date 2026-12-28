@@ -613,6 +613,12 @@ button, input, select { font: inherit; color: inherit; }
     font-size: 12px;
   }
 
+  /* Hide sidebar & inspector by default on mobile; show via bottom sheets */
+  .sidebar,
+  .inspector {
+    display: none;
+  }
+
   /* Bottom-sheet drawers for Filters (sidebar) & Inspector */
   .sheet-backdrop:not([hidden]) {
     display: block;

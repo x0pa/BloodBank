@@ -208,6 +208,16 @@ function renderGrid() {
         selected = name;
         renderGrid();
         renderInspector();
+        if (window.matchMedia("(max-width: 720px)").matches) {
+          const inspectorEl = $("inspector");
+          const sidebarEl = document.querySelector(".sidebar");
+          const backdropEl = $("sheet-backdrop");
+          if (sidebarEl) sidebarEl.classList.remove("mobile-open");
+          if ($("m-filters")) $("m-filters").classList.remove("active");
+          inspectorEl.classList.add("mobile-open");
+          backdropEl.hidden = false;
+          if ($("m-inspect")) $("m-inspect").classList.add("active");
+        }
       };
       card.ondblclick = () => {
         selected = name;
