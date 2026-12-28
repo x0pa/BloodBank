@@ -68,7 +68,7 @@ jobs:
           blood build bankdemo --cdylib --target wasm32-unknown-unknown -o ../webapp/bank.wasm
           cd ..
           cp -R samples webapp/
-          zip -q -r releases/BloodBank-web.zip web/index.html web/*.css web/*.js web/assets webapp
+          zip -q -r releases/BloodRoom-web.zip web/index.html web/*.css web/*.js web/assets webapp
       - name: Make Linux archive
         if: runner.os == 'Linux'
         run: |
@@ -78,7 +78,7 @@ jobs:
           cp "$WGPU_NATIVE/lib/libwgpu_native.so" releases/BloodBank/lib/
           patchelf --set-rpath '$ORIGIN/../lib' releases/BloodBank/native/bloodbank-native
           ldd releases/BloodBank/native/bloodbank-native | grep 'BloodBank/native/../lib/libwgpu_native.so'
-          tar -czf releases/BloodBank-linux-x86_64.tar.gz -C releases BloodBank
+          tar -czf releases/BloodRoom-linux-x86_64.tar.gz -C releases BloodBank
       - name: Make Apple Silicon app
         if: runner.os == 'macOS'
         run: |
@@ -95,17 +95,17 @@ jobs:
           plutil -lint "$app/Contents/Info.plist"
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
-          ditto -c -k --keepParent "$app" releases/BloodBank-macos-arm64.zip
+          ditto -c -k --keepParent "$app" releases/BloodRoom-macos-arm64.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ matrix.target }}
-          path: releases/BloodBank-${{ matrix.target }}.*
+          path: releases/BloodRoom-${{ matrix.target }}.*
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: runner.os == 'Linux'
         with:
           name: browser
-          path: releases/BloodBank-web.zip
+          path: releases/BloodRoom-web.zip
           if-no-files-found: error
 
   windows:
@@ -155,9 +155,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$stage\native" | Out-Null
           Copy-Item -Recurse samples, bloodbank.png $stage
           Copy-Item native\bloodbank-native.exe "$stage\native\"
-          Compress-Archive -Path $stage -DestinationPath releases\BloodBank-windows-x86_64.zip -Force
+          Compress-Archive -Path $stage -DestinationPath releases\BloodRoom-windows-x86_64.zip -Force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: windows-x86_64
-          path: releases/BloodBank-windows-x86_64.zip
+          path: releases/BloodRoom-windows-x86_64.zip
           if-no-files-found: error
