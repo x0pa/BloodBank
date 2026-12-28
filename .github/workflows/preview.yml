@@ -128,7 +128,9 @@ jobs:
           $zip = Join-Path $env:RUNNER_TEMP "blood-0.0.25-windows-x86_64.zip"
           Invoke-WebRequest -Uri "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip" -OutFile $zip
           Expand-Archive -Path $zip -DestinationPath $bloodDir -Force
-          Add-Content -Path $env:GITHUB_PATH -Value $bloodDir
+          $bloodExe = Get-ChildItem -Path $bloodDir -Recurse -Filter "blood.exe" | Select-Object -First 1
+          if (-not $bloodExe) { throw "blood.exe not found in archive" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bloodExe.DirectoryName
           Add-Content -Path $env:GITHUB_ENV -Value "BLOOD_SOURCE=$bloodSrc"
           Add-Content -Path $env:GITHUB_ENV -Value "BLOOD_CACHE=$cacheDir"
           git -c core.autocrlf=false -c core.eol=lf -c core.symlinks=false clone --depth 1 --branch v0.0.25 https://github.com/anomalyco/blood.git $bloodSrc
