@@ -7,7 +7,7 @@
     <a href="https://github.com/x0pa/BloodBank/actions"><img src="https://img.shields.io/github/actions/workflow/status/x0pa/BloodBank/preview.yml?branch=main&label=build&style=flat-square" alt="Build Status" /></a>
     <a href="https://github.com/x0pa/BloodBank/releases"><img src="https://img.shields.io/github/v/release/x0pa/BloodBank?style=flat-square" alt="Release" /></a>
     <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.25"><img src="https://img.shields.io/badge/Blood-v0.0.25-d52840?style=flat-square" alt="Blood v0.0.25" /></a>
-    <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20WASM-252528?style=flat-square" alt="Platforms" />
+    <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20(exp.)%20%7C%20WASM-252528?style=flat-square" alt="Platforms" />
     <img src="https://img.shields.io/badge/storage-SQLite%20%2B%20XMP-3c3c40?style=flat-square" alt="Storage" />
   </p>
 
