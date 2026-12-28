@@ -48,9 +48,10 @@ Browse folders, compare images side by side, rate and color-label assets, organi
 
 ## Run a preview
 
-- **Linux x86-64** — extract the archive and run `BloodBank/native/bloodbank-native`. Keep `lib`, `samples`, and `native` together. The archive includes `wgpu-native`. Requires a Vulkan driver, Wayland or X11, XKB, XCB/RandR, FreeType, HarfBuzz, Fontconfig, Zenity, and GIO.
-- **macOS 15+ on Apple Silicon** — unzip the archive and open **Blood Bank**. The preview uses an ad hoc signature; public distribution requires Developer ID signing and notarization.
-- **Web app (`webapp/`)** — extract the web archive and serve it over HTTP, then select **Try in browser** to load the Blood WebAssembly module locally. No desktop library is uploaded.
+- **Linux x86-64** — download `BloodBank-linux-x86_64.tar.gz` from [Releases](https://github.com/x0pa/BloodBank/releases), extract, and run `BloodBank/native/bloodbank-native`. Keep `lib`, `samples`, and `native` together. Requires a Vulkan driver, Wayland or X11, XKB, XCB/RandR, FreeType, HarfBuzz, Fontconfig, Zenity, and GIO.
+- **macOS 15+ on Apple Silicon** — download `BloodBank-macos-arm64.zip` from [Releases](https://github.com/x0pa/BloodBank/releases), unzip, and open **Blood Bank**. The preview uses an ad hoc signature; public distribution requires Developer ID signing and notarization.
+- **Windows x86-64 (experimental)** — wired up in CI via Blood v0.0.25's Windows toolchain; not yet published in Releases until the `pkg/ui` Windows build passes.
+- **Web app (`webapp/`)** — try it live at [x0pa.github.io/BloodBank/webapp/](https://x0pa.github.io/BloodBank/webapp/index.html) or download `BloodBank-web.zip` and serve it over HTTP. No desktop library is uploaded.
 
 ## Build from source
 
