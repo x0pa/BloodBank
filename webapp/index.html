@@ -3,33 +3,123 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Studio Samples · Blood Bank</title>
+  <title>Blood Bank</title>
   <link rel="icon" href="../assets/bloodbank.png">
-  <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="demo.css">
   <script type="module" src="host.js"></script>
 </head>
-<body class="demo">
-  <header>
-    <a href="../index.html"><img width="28" height="28" src="../assets/bloodbank.png" alt="">Blood Bank</a>
-    <span>Browser preview</span>
-    <a href="https://github.com/x0pa/BloodBank/releases">Desktop downloads ↗</a>
-  </header>
-  <main>
-    <h1>Studio Samples</h1>
-    <p>Explore the sample library. Your ratings and labels stay in this browser.</p>
-    <div class="filters">
-      <label>Minimum rating <select id="rating"><option value="0">Any</option><option value="1">1 star</option><option value="2">2 stars</option><option value="3">3 stars</option><option value="4">4 stars</option><option value="5">5 stars</option></select></label>
-      <label>Color <select id="color"></select></label>
-      <label><input id="favorite" type="checkbox"> Favorites</label>
-      <output id="count" aria-live="polite">Loading…</output>
+<body class="app">
+  <header class="topbar">
+    <a class="brand" href="../index.html" title="Back to Blood Bank website">
+      <img width="26" height="26" src="../assets/bloodbank.png" alt="">
+      <span>Blood Bank</span>
+    </a>
+    <input id="search" class="search" type="search" placeholder="Search assets" aria-label="Search assets" autocomplete="off">
+    <div class="topbar-actions">
+      <span class="badge">Studio Samples · WASM</span>
+      <button id="toggle-panels" class="btn" type="button" title="Toggle panels (Tab)">Panels</button>
+      <a class="btn primary" href="https://github.com/x0pa/BloodBank/releases">Download app</a>
     </div>
-    <div id="library"></div>
-  </main>
-  <dialog id="preview" aria-label="Image preview">
-    <div class="bar"><strong id="name"></strong><button id="close">Close ×</button></div>
-    <img id="photo" alt="">
-    <div class="bar"><button id="prev" aria-label="Previous image">←</button><div id="edits"></div><button id="next" aria-label="Next image">→</button></div>
+  </header>
+
+  <div id="workspace" class="workspace">
+    <aside class="sidebar" aria-label="Library navigation">
+      <button id="nav-all" class="nav-item active" type="button">
+        <span>All assets</span>
+        <span id="nav-all-count" class="muted">16</span>
+      </button>
+      <button id="nav-fav" class="nav-item" type="button">
+        <span>♥&nbsp;&nbsp;Favorites</span>
+        <span id="nav-fav-count" class="muted">0</span>
+      </button>
+
+      <div class="section-label">FOLDERS</div>
+      <button id="nav-samples" class="nav-item" type="button">
+        <span>Studio Samples</span>
+      </button>
+
+      <div class="section-label">FILTERS</div>
+      <div class="filter-block">
+        <div class="filter-label">Minimum rating</div>
+        <div id="filter-stars" class="stars" role="group" aria-label="Filter by minimum rating"></div>
+      </div>
+
+      <div class="filter-block">
+        <div class="filter-label">Color label</div>
+        <div id="filter-colors" class="colors" role="group" aria-label="Filter by color label"></div>
+      </div>
+
+      <div class="filter-block">
+        <div class="filter-label">File type</div>
+        <button id="filter-kind" class="btn full" type="button">All types</button>
+      </div>
+
+      <button id="clear-filters" class="btn full" type="button">Clear filters</button>
+    </aside>
+
+    <main class="gallery-pane">
+      <div class="gallery-bar">
+        <div class="gallery-title">
+          <h1 id="view-title">All assets</h1>
+          <output id="count" aria-live="polite">Loading…</output>
+        </div>
+        <div class="gallery-controls">
+          <button id="sort-btn" class="btn" type="button">Sort by Name</button>
+          <input id="tile-size" type="range" min="140" max="320" value="210" aria-label="Thumbnail size" title="Thumbnail size">
+        </div>
+      </div>
+      <div id="library" class="grid" role="listbox" aria-label="Asset grid"></div>
+    </main>
+
+    <aside id="inspector" class="inspector" aria-label="Asset inspector">
+      <div id="inspector-empty" class="inspector-empty">Select an asset to inspect.</div>
+      <div id="inspector-content" class="inspector-content" hidden>
+        <div class="inspector-preview">
+          <img id="insp-img" alt="">
+        </div>
+        <h2 id="insp-name" class="insp-name"></h2>
+        <div class="insp-row">
+          <button id="insp-open" class="btn flex-1" type="button">Preview</button>
+          <button id="insp-fav" class="btn flex-1" type="button">♥ Favorite</button>
+        </div>
+
+        <div id="insp-stars" class="stars large" role="group" aria-label="Set star rating"></div>
+        <button id="insp-clear-rating" class="btn full" type="button">Clear rating</button>
+
+        <div class="section-label">FILE DETAILS</div>
+        <div id="insp-details" class="details-text"></div>
+
+        <div class="section-label">COLOR LABEL</div>
+        <div id="insp-colors" class="colors" role="group" aria-label="Set color label"></div>
+
+        <div class="section-label">LOCAL STORAGE</div>
+        <p class="hint">Ratings, labels, favorites, and keywords are saved in your browser using Blood WebAssembly.</p>
+        <div id="insp-tags" class="tags"></div>
+        <form id="tag-form" class="tag-form">
+          <input id="tag-input" type="text" placeholder="Keyword" aria-label="Add keyword">
+          <button class="btn" type="submit">Add</button>
+        </form>
+      </div>
+    </aside>
+  </div>
+
+  <dialog id="preview" class="preview-dialog" aria-label="Full-screen preview">
+    <div class="preview-bar">
+      <span id="preview-pos" class="muted">1 / 16</span>
+      <strong id="name"></strong>
+      <div class="preview-bar-actions">
+        <button id="zoom-btn" class="btn" type="button">Zoom</button>
+        <button id="close" class="btn active" type="button">Close preview</button>
+      </div>
+    </div>
+    <div class="preview-stage">
+      <img id="photo" alt="">
+    </div>
+    <div class="filmstrip-bar">
+      <button id="prev" class="btn" type="button" aria-label="Previous image">←</button>
+      <div id="filmstrip" class="filmstrip"></div>
+      <button id="next" class="btn" type="button" aria-label="Next image">→</button>
+    </div>
   </dialog>
 </body>
 </html>
