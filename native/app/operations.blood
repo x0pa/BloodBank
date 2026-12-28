@@ -1,0 +1,233 @@
+namespace bank
+
+priv enum Operation { Rename, Copy, Move, Import, Export, Sheet }
+
+priv fn trash_file(a: Asset) -> bool needs { std.sys.Process, std.sys.Fs, std.sys.Env } {
+    let stat = std.sys.Fs.lstat(a.path) catch { _ => return false }
+    if stat.kind != .File || stat.len.to_i64() != a.size || stat.modified.ns != a.date { return false }
+    if std.os.linux() {
+        let _ = std.sys.Process.run(std.sys.argv_command(["gio", "trash", a.path.clone()])) catch { _ => return false }
+        return true
+    }
+    if std.os.macos() {
+        let home = std.sys.Env.var_non_empty("HOME") ?? ""
+        if home == "" { return false }
+        let trash = std.path.join(home, ".Trash")
+        for n in 0..1000u64 {
+            let name = if n == 0 { a.name.clone() } else { "$n-${a.name}" }
+            let target = std.path.join(trash, name)
+            if std.sys.Fs.exists(target) ?? true { continue }
+            let fd = std.sys.Fs.open(target, .CreateNew) catch { _ => return false }
+            std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.rename(a.path, target) catch { _ => { std.sys.Fs.remove(target) ?? (); return false } }
+            return true
+        }
+    }
+    false
+}
+
+priv fn trash_selection(mut s: Library) needs { std.sys.Process, std.sys.Fs, std.sys.Env } {
+    let db = bsqlite.Database.open_rw(s.database) catch { _ => { s.status = "Catalog unavailable"; return } }
+    defer bsqlite.Database.close(move db)
+    let count: u64 = 0
+    for i in s.trashing {
+        let a = s.assets[i]
+        if !trash_file(a) { continue }
+        count = count + 1
+        let params: Vec<bsqlite.OwnedVal> = [.Int(a.id)]
+        let _ = db.exec_params("UPDATE assets SET present=0 WHERE id=?", params.view_of()) catch {
+            _ => { s.status = "Moved to Trash. Refresh to update the catalog."; s.refresh = true; return }
+        }
+    }
+    s.status = if count == 0 { "Unable to move selection to Trash" }
+        else if count == s.trashing.len() { "Moved $count to Trash" }
+        else { "Moved $count of ${s.trashing.len()} to Trash" }
+    s.reload = count > 0
+}
+
+priv fn show_asset(a: Asset, reveal: bool) -> bool needs { std.sys.Process, ui.desktop.Host } {
+    if std.os.macos() && reveal {
+        ui.desktop.reveal_file(a.path) catch { _ => return false }
+        return true
+    }
+    let path = if reveal { std.path.parent(a.path) ?? "" } else { a.path.clone() }
+    let args: Vec<str> = if std.os.macos() { ["open", path] } else { ["gio", "open", path] }
+    let _ = std.sys.Process.run(std.sys.argv_command(args)) catch { _ => return false }
+    true
+}
+
+priv struct Output {
+    priv mode: Operation
+    priv folder: str = ""
+    priv backup: str = ""
+    priv pattern: str = "{name}_{n}"
+    priv format: str = "JPEG"
+    priv width: str = "1920"
+    priv height: str = "1920"
+    priv quality: str = "90"
+    priv name: str = ""
+}
+
+priv fn target_name(a: Asset, pattern: str, index: u64, ext: str) -> str {
+    let dot = std.text.rfind(a.name, ".") ?? a.name.len()
+    let name = a.name[0..dot]
+    let date = std.time.format_date(std.time.utc(std.time.Timestamp { ns: a.date }).date)
+    let number = "$index"
+    let seq = std.text.repeat("0", 3 - std.num.min(3u64, number.len()))
+    let stem = pattern.replace("{date}", date).replace("{n}", "$seq$number").replace("{name}", name).trim()
+    if stem == "" || stem.starts_with(".") || stem.contains("/") || stem.contains("\0") { return "" }
+    "$stem.$ext"
+}
+
+priv fn write_new(path: str, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    defer std.sys.Fs.close_quiet(move fd)
+    errdefer std.sys.Fs.remove(path) ?? ()
+    std.sys.Fs.write_all(fd, data)?
+}
+
+priv fn transfer(source: str, destination: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let input = std.sys.Fs.open(source, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move input)
+    let output = std.sys.Fs.open(destination, .CreateNew)?
+    defer std.sys.Fs.close_quiet(move output)
+    errdefer std.sys.Fs.remove(destination) ?? ()
+    let buffer = std.bytes.Bytes.new()
+    while std.sys.Fs.read_some_max(input, mut buffer, 1048576)? > 0 {
+        std.sys.Fs.write_all(output, buffer.view_of())?
+        buffer.clear()
+    }
+}
+
+priv fn decode_asset(path: str) -> image.Image needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let data = std.sys.Fs.read_regular_bounded_nofollow(path, 128*1024*1024)?
+    image.decode(data.view_of(), image.Caps { max_pixels: 64000000 })?
+}
+
+priv fn fit(source: image.Image, w: u64, h: u64) -> image.Image fails { image.Error } {
+    let scale = std.num.min(1.0, std.num.min(w.to_f32()/source.w.to_f32(), h.to_f32()/source.h.to_f32()))
+    let width = std.num.max(1u32, (source.w.to_f32()*scale).to_u32())
+    let height = std.num.max(1u32, (source.h.to_f32()*scale).to_u32())
+    if width == source.w && height == source.h { return source.clone() }
+    image.resize(source, width, height)?
+}
+
+priv fn export_asset(a: Asset, output: Output, target: str) needs { std.sys.Fs } fails { std.sys.IoError, image.Error, std.Malformed, std.Overflow } {
+    let w = std.num.parse_u64(output.width)?
+    let h = std.num.parse_u64(output.height)?
+    let quality = std.num.parse_u64(output.quality)?
+    if w == 0 || h == 0 || w > 20000 || h > 20000 || quality < 1 || quality > 100 { fail std.Malformed { at: 0 } }
+    let pixels = fit(decode_asset(a.path)?, w, h)?
+    let bytes = if output.format == "PNG" { image.png_encode(pixels)? }
+        else if output.format == "WebP" { image.webp_encode(pixels)? }
+        else { image.jpeg_encode(pixels, quality.to_u32())? }
+    write_new(target, bytes)?
+}
+
+priv fn output_paths(items: Vec<Asset>, opts: Output) -> Vec<str> needs { std.sys.Fs } {
+    let paths: Vec<str> = []
+    for i in 0..items.len() {
+        let asset = items[i]
+        let dir = if opts.mode is .Rename { std.path.parent(asset.path) ?? "" } else { opts.folder.clone() }
+        if dir == "" { return [] }
+        let ext = if opts.mode is .Export { std.text.lower(opts.format) } else { std.path.extension(asset.name) ?? "" }
+        let name = target_name(asset, opts.pattern, i+1, ext)
+        if name == "" { return [] }
+        let target = std.path.join(std.sys.Fs.resolve(dir) catch { _ => return [] }, name)
+        if paths.contains(target) || (std.sys.Fs.exists(target) ?? true) { return [] }
+        paths.push(target)
+    }
+    paths
+}
+
+priv fn process(items: Vec<Asset>, opts: Output, database: str) -> str needs { std.sys.Fs } {
+    let paths = output_paths(items, opts)
+    if paths.is_empty() { return "Choose a folder and unique names." }
+    let written: Vec<str> = []
+    let sources: Vec<str> = []
+    let success = false
+    defer { if !success { rollback(written) } }
+    let db = bsqlite.Database.open_rw(database) catch { _ => return "Catalog unavailable." }
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("BEGIN") catch { _ => return "Catalog busy." }
+    let folder: i64 = 0
+    if opts.mode is .Move || opts.mode is .Copy || opts.mode is .Import {
+        let dir = std.sys.Fs.resolve(opts.folder) catch { _ => return "Invalid folder." }
+        let args: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(dir)]
+        let _ = db.exec_params("INSERT OR IGNORE INTO folders(path) VALUES (?)", args.view_of()) catch { _ => return "Cannot add destination." }
+        let row = db.query_params("SELECT id FROM folders WHERE path=?", args.view_of()) catch { _ => return "Cannot find destination." }
+        folder = number(row.rows[0].vals[0])
+        let key: Vec<bsqlite.OwnedVal> = [.Int(folder)]
+        let _ = db.exec_params("DELETE FROM hidden_folders WHERE folder=?", key.view_of()) catch { _ => return "Cannot show destination." }
+    }
+    for i in 0..items.len() {
+        let a = items[i]
+        let target = paths[i]
+        if opts.mode is .Export {
+            export_asset(a, opts, target) catch { _ => return "Cannot export ${a.name}. Check format and settings." }
+        } else {
+            transfer(a.path, target) catch { _ => return "Could not copy ${a.name}." }
+        }
+        written.push(target.clone())
+        sources.push(a.path.clone())
+        if !(opts.mode is .Export) {
+            let side = sidecar(a.path)
+            if std.sys.Fs.exists(side) ?? false {
+                let companion = "$target.xmp"
+                transfer(side, companion) catch { _ => return "Sidecar copy failed." }
+                written.push(companion.clone())
+                sources.push(side)
+                if opts.mode is .Import && opts.backup != "" {
+                    let copy = std.path.join(opts.backup, std.path.file_name(companion) ?? "")
+                    transfer(companion, copy) catch { _ => return "Backup failed." }
+                    written.push(copy)
+                }
+            }
+        }
+        if opts.mode is .Import && opts.backup != "" {
+            let backup = std.path.join(opts.backup, std.path.file_name(target) ?? "")
+            transfer(target, backup) catch { _ => return "Could not create backup." }
+            written.push(backup)
+        }
+        if opts.mode is .Rename || opts.mode is .Move {
+            let stat = std.sys.Fs.stat(target) catch { _ => return "Cannot read output." }
+            let dest = if opts.mode is .Move { folder } else { a.folder }
+            let values: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(target), .Int(stat.modified.ns), .Int(dest), .Int(a.id)]
+            let _ = db.exec_params("UPDATE assets SET path=?,date=?,folder=? WHERE id=?", values.view_of()) catch { _ => return "Catalog update failed." }
+        }
+    }
+    let _ = db.exec("COMMIT") catch { _ => return "Catalog update failed." }
+    success = true
+    if opts.mode is .Move || opts.mode is .Rename {
+        for item in sources { std.sys.Fs.remove(item) catch { _ => return "Copied. Some originals could not be removed." } }
+    }
+    "Completed ${items.len()} files"
+}
+
+priv fn rollback(paths: Vec<str>) needs { std.sys.Fs } {
+    for path in paths { std.sys.Fs.remove(path) ?? () }
+}
+
+priv fn media(root: str) -> Vec<Asset> needs { std.sys.Fs } {
+    if root == "" { return [] }
+    let base = std.sys.Fs.resolve(root) catch { _ => return [] }
+    let paths: Vec<str> = [base]
+    let items: Vec<Asset> = []
+    while !paths.is_empty() {
+        let dir = paths.pop() ?? ""
+        let entries = std.sys.Fs.list(dir) catch { _ => return [] }
+        for entry in entries {
+            if entry.hidden || entry.name.starts_with(".") { continue }
+            let path = std.path.join(dir, entry.name)
+            if entry.kind == .Dir { paths.push(path); continue }
+            if entry.kind != .File { continue }
+            let kind = asset_kind(path)
+            if kind != "Image" && kind != "Raw" && kind != "Audio" && kind != "Video" { continue }
+            let stat = std.sys.Fs.lstat(path) catch { _ => return [] }
+            items.push(Asset { id: 0, folder: 0, path, name: entry.name.clone(), kind, tags: [], color: "", rating: 0,
+                favorite: false, size: stat.len.to_i64(), date: stat.modified.ns, search: "" })
+        }
+    }
+    items.sort_by { x,y => x.path.cmp(y.path) }
+    items
+}

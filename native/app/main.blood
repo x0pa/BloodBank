@@ -1,0 +1,576 @@
+namespace bank
+
+priv enum Message {
+    Import, Review, Grouping, GroupName(str), Collection(i64), CreateGroup(i64), Expand, AddRule, RuleField(u64), RuleOp(u64), RuleText(u64,str), RemoveRule(u64), MatchAny, Quit, Search(str), Folder(i64), Favorite, Stars(i64), Color(str), FilterColor(str), Kind, Pick(u64),
+    Tag(str), AddTag, RemoveTag(str), TogglePreview, Open(u64), Next, Previous, ExtendLeft(u64), ExtendRight(u64),
+    Order, AddFolder, Directory(str), FolderMenu(i64), RemoveFolder(i64), Refresh, Cancel,
+    ImageMenu(u64), Trash, ShowFile(bool), Panels, Shortcuts, SelectAll, Deselect, Invert,
+    Jump(bool), MoveRow(bool, u64, bool), Resize(i64), ExactStars(i64), ClearFilters, Rename, ToggleStar,
+    Zoom(i64), Slideshow, Advance(u64), Pause,
+    ToggleAsset(u64), ReviewPage(bool),
+    Metadata, Field(u64, str), Save, Xmp(bool), Batch(u64), Output, Mode(Operation), Destination(str), Backup(str), Pattern(str), Format(str), Width(str), Height(str), Quality(str), Run
+}
+priv struct Library {
+    priv database: str
+    priv palette: Palette = Palette {}
+    priv kind: str = ""
+    priv assets: Vec<Asset> = []
+    priv folders: Vec<Group> = []
+    priv needs_samples: bool = false
+    priv folder_menu: i64 = 0
+    priv image_menu: bool = false
+    priv trashing: Vec<u64> = []
+    priv show_file: i64 = 0
+    priv panels: bool = true
+    priv window_controls: bool = false
+    priv shortcuts: bool = false
+    priv tile: i64 = 195
+    priv exact_stars: bool = false
+    priv edits: Vec<u64> = []
+    priv removing: i64 = 0
+    priv collections: Vec<Collection> = []
+    priv collection: i64 = 0
+    priv criteria: Criteria = Criteria {}
+    priv group_name: str = ""
+    priv grouping: bool = false
+    priv review: bool = false
+    priv review_start: u64 = 0
+    priv change_group: i64 = 0
+    priv expanded: bool = false
+    priv visible: Vec<u64> = []
+    priv folder: i64 = 0
+    priv selected: u64 = 0
+    priv query: str = ""
+    priv color: str = ""
+    priv stars: i64 = 0
+    priv order: u64 = 0
+    priv draft: str = ""
+    priv preview: bool = false
+    priv zoom: i64 = 0
+    priv slideshow: bool = false
+    priv paused: bool = false
+    priv slide_id: u64 = 0
+    priv deselected: bool = false
+    priv full_image: Option<Asset> = .None
+    priv strip_thumbs: Map<u64, Asset> = Map.new()
+    priv strip_start: u64 = 0
+    priv strip_end: u64 = 0
+    priv picking: bool = false
+    priv directory: str = ""
+    priv status: str = ""
+    priv batch: Vec<u64> = []
+    priv anchor: Option<u64> = .None
+    priv output: Output = Output { mode: .Export }
+    priv showing_output: bool = false
+    priv running: bool = false
+    priv showing_metadata: bool = false
+    priv xmp: i64 = 0
+    priv dirty: bool = false
+    priv scanning: bool = false
+    priv refresh: bool = false
+    priv reload: bool = false
+}
+
+priv fn filter(mut state: Library) {
+    let terms = std.text.lower(state.query).split(" ")
+    let found: Vec<u64> = []
+    for i in 0..state.assets.len() {
+        let a = state.assets[i]
+        if state.folder > 0 && a.folder != state.folder { continue }
+        if state.folder == -1 && !a.favorite { continue }
+        if state.color != "" && a.color != state.color { continue }
+        if state.kind != "" && a.kind != state.kind { continue }
+        if a.rating < state.stars || (state.exact_stars && a.rating != state.stars) { continue }
+        if !filter_group(state, a) || !satisfies(a, state.criteria) { continue }
+        let matched = true
+        for term in terms { if !a.search.contains(term) { matched = false } }
+        if matched { found.push(i) }
+    }
+    if state.order == 1 { found.sort_by { a,b => state.assets[a].name.cmp(state.assets[b].name) } }
+    if state.order == 2 { found.sort_by { a,b => state.assets[b].rating.cmp(state.assets[a].rating) } }
+    if !state.expanded {
+        let covers: Map<i64, u64> = Map.new()
+        for i in found {
+            let a = state.assets[i]
+            if a.stack == 0 { continue }
+            if covers.lookup(a.stack) is .Some(j) { if state.assets[j].position <= a.position { continue } }
+            covers.insert(a.stack, i)
+        }
+        found = found.filter { i => state.assets[i].stack == 0 || (covers.get(state.assets[i].stack) ?? i) == i }
+    }
+    if !found.is_empty() && !found.contains(state.selected) { state.selected = found[0] }
+    if state.anchor is .Some(i) { if !found.contains(i) { state.anchor = .None } }
+    state.visible = move found
+}
+
+priv fn select_asset(mut s: Library, i: u64) {
+    s.selected = i
+    s.deselected = false
+    s.draft = ""
+    s.batch.clear()
+    s.anchor = .None
+}
+
+priv fn navigate(mut s: Library, forward: bool, cols: u64, stride: u64, extend: bool, mut cmds: ui.Cmds<Message>) {
+    let order = if s.preview && s.batch.len() > 1 && s.batch.contains(s.selected) { s.batch } else { s.visible }
+    let pos = order.index_of(s.selected) catch { _ => return }
+    let next = pos
+    if forward && pos + stride < order.len() { next = pos + stride }
+    else if !forward && pos >= stride { next = pos - stride }
+    else if s.preview && order.len() > 1 { next = if forward { 0 } else { order.len() - 1 } }
+    else { return }
+    s.deselected = false
+    if !extend {
+        if s.preview { s.selected = order[next] }
+        else { select_asset(mut s, s.visible[next]) }
+    } else {
+        let start = s.anchor ?? s.selected
+        let origin = s.visible.index_of(start) ?? pos
+        s.anchor = .Some(start)
+        s.selected = s.visible[next]
+        s.draft = ""
+        s.batch.clear()
+        for j in std.num.min(origin, next)..(std.num.max(origin, next) + 1) {
+            s.batch.push(s.visible[j])
+        }
+    }
+    if cols == 0 { return }
+    let row = next / cols
+    let grid = ui.key("root").child("workspace").child("gallery").child("grid")
+    cmds.focus(grid.child("r$row").child("asset${s.selected}"))
+}
+
+priv fn choose_folder(mut s: Library) needs { std.sys.Process, ui.desktop.Host, std.sys.Fs } {
+    let path = ""
+    if std.os.linux() {
+        let cmd = std.sys.argv_command(["zenity", "--file-selection", "--directory", "--title=Add folder to Blood Bank"])
+        cmd.stdout = .Capture
+        let result = std.sys.Process.run_status(cmd) catch {
+            _ => { s.status = "Unable to open the folder picker. Check that Zenity is installed."; return }
+        }
+        if result.status is .Code { code: 1 } { return }
+        if !(result.status is .Code { code: 0 }) { s.status = "Unable to open the folder picker"; return }
+        path = std.text.strip_suffix(result.stdout, "\n") ?? result.stdout.clone()
+    } else if std.os.macos() {
+        let choice = ui.desktop.open_files(ui.desktop.OpenFileOptions {
+            title: .Some("Add folder to Blood Bank"), prompt: .Some("Add"),
+            can_choose_files: false, can_choose_directories: true
+        }) catch { _ => { s.status = "Unable to open the folder picker"; return } }
+        if choice is .Some(paths) { if !paths.is_empty() { path = paths[0].clone() } }
+    }
+    if path != "" {
+        s.directory = std.sys.Fs.resolve(path) ?? path.clone()
+        s.scanning = true
+    }
+}
+
+priv fn on(mut s: Library, move msg: Message, move cmds: ui.Cmds<Message>) -> ui.Cmds<Message> {
+    let index = s.selected
+    let menu = s.folder_menu
+    let image_menu = s.image_menu
+    if msg is .Advance(id) {
+        if !s.slideshow || s.paused || id != s.slide_id { return move cmds }
+    }
+    s.folder_menu = 0
+    s.image_menu = false
+    let rename = msg is .Rename
+    match move msg {
+        .Quit => cmds.quit()
+        .Search(q) => s.query = move q
+        .Folder(id) => { s.batch.clear(); s.anchor = .None; s.collection = 0; s.criteria = Criteria {}; s.folder = id; s.query = ""; s.color = ""; s.kind = ""; s.stars = 0; s.exact_stars = false }
+        .ClearFilters => { s.query = ""; s.color = ""; s.kind = ""; s.stars = 0; s.exact_stars = false; s.criteria = Criteria {} }
+        .Panels => s.panels = !s.panels
+        .Shortcuts => s.shortcuts = !s.shortcuts
+        .Resize(delta) => s.tile = std.num.max(112i64, std.num.min(420i64, s.tile + delta))
+        .Jump(last) => {
+            if !s.visible.is_empty() {
+                let i = s.visible[if last { s.visible.len() - 1 } else { 0 }]
+                select_asset(mut s, i)
+            }
+        }
+        .SelectAll => { s.batch = s.visible.clone(); s.anchor = .None; s.deselected = false }
+        .Deselect => { s.batch.clear(); s.anchor = .None; s.deselected = true }
+        .Invert => {
+            let selection: Vec<u64> = if s.batch.is_empty() { [s.selected] } else { s.batch.clone() }
+            s.batch = s.visible.filter { i => !selection.contains(i) }
+            if !s.batch.is_empty() { s.selected = s.batch[0] }
+            s.deselected = s.batch.is_empty()
+            s.anchor = .None
+        }
+        .ImageMenu(i) => {
+            if !s.batch.contains(i) && i != s.selected { select_asset(mut s, i) }
+            s.selected = i
+            s.deselected = false
+            s.image_menu = !image_menu || index != i
+        }
+        .ShowFile(reveal) => s.show_file = if reveal { 2 } else { 1 }
+        .Trash => {
+            if !s.visible.is_empty() && !s.deselected {
+                s.trashing = if !s.preview && s.batch.contains(index) { s.batch.clone() } else { [index] }
+            }
+        }
+        .Import => {
+            s.output.mode = .Import
+            s.output.pattern = "{name}"
+            s.showing_output = true
+            s.status = ""
+            s.batch.clear()
+        }
+        .Review => {
+            if s.batch.len() < 2 { s.batch = s.visible.clone() }
+            s.review_start = 0
+            s.review = true
+        }
+        .ReviewPage(forward) => {
+            if forward && s.review_start + 4 < s.batch.len() { s.review_start = s.review_start + 4 }
+            if !forward && s.review_start >= 4 { s.review_start = s.review_start - 4 }
+        }
+        .Grouping => { s.grouping = true; s.status = "" }
+        .GroupName(value) => s.group_name = move value
+        .Collection(id) => { s.collection = id; s.folder = 0; s.criteria = Criteria {}; s.query = ""; s.batch.clear() }
+        .CreateGroup(mode) => s.change_group = mode
+        .Expand => s.expanded = !s.expanded
+        .AddRule => s.criteria.rules.push(Rule { field: "name", op: "contains", value: "" })
+        .RuleField(i) => s.criteria.rules[i].field = next_choice(s.criteria.rules[i].field, SEARCH_FIELDS)
+        .RuleOp(i) => s.criteria.rules[i].op = next_choice(s.criteria.rules[i].op, SEARCH_OPS)
+        .RuleText(i, value) => s.criteria.rules[i].value = move value
+        .RemoveRule(i) => { let _ = try s.criteria.rules.remove(i) }
+        .MatchAny => s.criteria.any = !s.criteria.any
+        .Pick(i) => {
+            if s.preview && s.batch.contains(i) { s.selected = i }
+            else { select_asset(mut s, i) }
+        }
+        .Metadata => { s.showing_metadata = true; s.status = "" }
+        .Field(i, value) => s.assets[index].details.insert(FIELDS[i].clone(), move value)
+        .Save => s.dirty = true
+        .Xmp(write) => s.xmp = if write { 1 } else { -1 }
+        .ToggleAsset(i) => {
+            if s.batch.is_empty() && !s.deselected { s.batch.push(s.selected) }
+            if s.batch.contains(i) {
+                s.batch = s.batch.filter { n => n != i }
+                if !s.batch.is_empty() { s.selected = s.batch[0] }
+            } else {
+                s.batch.push(i)
+                s.selected = i
+            }
+            s.deselected = s.batch.is_empty()
+            s.anchor = .None
+        }
+        .Batch(i) => {
+            s.deselected = false
+            s.anchor = .None
+            if s.batch.contains(i) { s.batch = s.batch.filter { n => n != i } }
+            else { s.batch.push(i) }
+        }
+        .Output | .Rename => {
+            if rename {
+                s.output.mode = .Rename
+                s.output.pattern = if s.batch.len() > 1 { "{name}_{n}" } else { "{name}" }
+                cmds.focus(ui.key("root").child("output").child("name"))
+            }
+            if s.output.mode is .Import { s.output.mode = .Export; s.output.pattern = "{name}_{n}" }
+            if s.batch.is_empty() { s.batch.push(s.selected) }
+            s.showing_output = true
+            s.status = ""
+        }
+        .Mode(mode) => { s.output.mode = mode; s.status = "" }
+        .Destination(folder) => s.output.folder = move folder
+        .Backup(folder) => s.output.backup = move folder
+        .Pattern(pattern) => s.output.pattern = move pattern
+        .Format(fmt) => s.output.format = move fmt
+        .Width(w) => s.output.width = move w
+        .Height(h) => s.output.height = move h
+        .Quality(q) => s.output.quality = move q
+        .Run => s.running = true
+        .Order => s.order = (s.order + 1) % 3
+        .ExactStars(n) => { s.stars = n; s.exact_stars = true }
+        .Stars(n) => {
+            if n < 0 { s.stars = if s.stars == 0 - n && !s.exact_stars { 0 } else { 0 - n }; s.exact_stars = false }
+            else {
+                let items: Vec<u64> = if s.batch.contains(index) && !s.preview { s.batch.clone() } else { [index] }
+                for i in items { s.assets[i].rating = n; s.edits.push(i) }
+            }
+        }
+        .ToggleStar => { s.assets[index].rating = if s.assets[index].rating == 1 { 0 } else { 1 }; s.dirty = true }
+        .Favorite => { s.assets[index].favorite = !s.assets[index].favorite; s.dirty = true }
+        .Kind => s.kind = next_choice(s.kind, ["", "Image", "Video", "Audio", "Design", "Document", "Raw"])
+        .FilterColor(c) => s.color = if s.color == c { "" } else { move c }
+        .Color(c) => {
+            let color = if s.assets[index].color == c { "" } else { move c }
+            let items: Vec<u64> = if s.batch.contains(index) && !s.preview { s.batch.clone() } else { [index] }
+            for i in items { s.assets[i].color = color.clone(); s.edits.push(i) }
+        }
+        .Tag(t) => s.draft = move t
+        .AddTag => {
+            let word = s.draft.trim()
+            if word != "" && !s.assets[index].tags.contains(word) {
+                s.assets[index].tags.push(word)
+                s.dirty = true
+            }
+            s.draft = ""
+        }
+        .RemoveTag(t) => {
+            s.assets[index].tags = s.assets[index].tags.filter { tag => tag != t }
+            s.dirty = true
+        }
+        .Open(i) => {
+            select_asset(mut s, i)
+            if !s.preview { s.preview = true; cmds.fullscreen() }
+        }
+        .TogglePreview => { s.preview = !s.preview; cmds.fullscreen() }
+        .Zoom(step) => {
+            if step == 0 { s.zoom = if s.zoom == 0 { 4 } else { 0 } }
+            else { s.zoom = std.num.max(0i64, std.num.min(12i64, s.zoom + step)) }
+        }
+        .Slideshow => {
+            if !s.preview { s.preview = true; cmds.fullscreen() }
+            s.slideshow = true
+            s.paused = false
+            s.slide_id = s.slide_id + 1
+            cmds.after(std.time.seconds(5), .Advance(s.slide_id))
+        }
+        .Advance(id) => {
+            navigate(mut s, true, 0, 1, false, mut cmds)
+            cmds.after(std.time.seconds(5), .Advance(id))
+        }
+        .Pause => {
+            s.paused = !s.paused
+            s.slide_id = s.slide_id + 1
+            if !s.paused { cmds.after(std.time.seconds(5), .Advance(s.slide_id)) }
+        }
+        .Next => navigate(mut s, true, 0, 1, false, mut cmds)
+        .Previous => navigate(mut s, false, 0, 1, false, mut cmds)
+        .ExtendRight(cols) => navigate(mut s, true, cols, 1, true, mut cmds)
+        .ExtendLeft(cols) => navigate(mut s, false, cols, 1, true, mut cmds)
+        .MoveRow(forward, cols, extend) => navigate(mut s, forward, cols, cols, extend, mut cmds)
+        .AddFolder => s.picking = true
+        .FolderMenu(id) => { if menu != id { s.folder_menu = id } }
+        .RemoveFolder(id) => s.removing = id
+        .Directory(path) => s.directory = move path
+        .Refresh => s.refresh = true
+        .Cancel => {
+            if menu != 0 || image_menu { return move cmds }
+            if s.shortcuts { s.shortcuts = false; return move cmds }
+            if s.preview { s.preview = false; cmds.fullscreen() }
+            else if s.review { s.review = false }
+            else {
+                s.grouping = false
+                s.showing_output = false
+                s.showing_metadata = false
+                s.batch.clear()
+                s.anchor = .None
+            }
+        }
+    }
+    if !s.preview { s.slideshow = false; s.paused = false }
+    if index != s.selected || !s.preview { s.zoom = 0 }
+    if !s.grouping && !s.dirty && s.edits.is_empty() && !s.showing_output && !s.showing_metadata {
+        filter(mut s)
+        s.batch = s.batch.filter { i => s.visible.contains(i) }
+    }
+    move cmds
+}
+
+priv fn sync_strip(mut sh: ui.Window, mut s: Library, width: f32) needs { std.sys.Fs, ui.WindowHost } {
+    let (start, end) = if s.preview && width > 0.0 { strip_bounds(s, width) } else { (0u64, 0u64) }
+    if start == s.strip_start && end == s.strip_end { return }
+    let thumbs: Map<u64, Asset> = Map.new()
+    for j in start..end {
+        let i = s.visible[j]
+        if !s.assets[i].thumb.is_none() || s.assets[i].kind != "Image" { continue }
+        if s.strip_thumbs.lookup(i) is .Some(cached) { thumbs.insert(i, move cached) }
+        else {
+            let a = s.assets[i].clone()
+            upload(mut sh, mut a, 192)
+            thumbs.insert(i, move a)
+        }
+    }
+    for i in s.strip_thumbs.keys_view() {
+        let .Some(a) = s.strip_thumbs.lookup(i) else { continue }
+        if !thumbs.contains(i) && !a.thumb.is_none() { sh.release_image(a.thumb) }
+    }
+    s.strip_thumbs = move thumbs
+    s.strip_start = start
+    s.strip_end = end
+}
+
+priv fn run(mut sh: ui.Window, mut state: Library, snapshot: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process, ui.desktop.Host } {
+    let scene = ui.Scene.open<Message>(1024, 1280.0, 820.0)
+    let events = std.buf.filled<ui.engine.HostEvent>(16, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    let text = ui.OutlineText { advance: 8.5 }
+    filter(mut state)
+    thumbnails(mut sh, mut state)
+    if snapshot {
+        for frame in 0..3u64 {
+            scene.invalidate()
+            let kind = scene.step_with(state, mut sh, text, draw)
+            if !(kind is .Idle) { let _ = sh.present(mut scene, kind, false) }
+        }
+        return
+    }
+    while sh.poll_inputs_with(12, mut std.buf.slice_mut(mut events, 0, 16), mut scene, mut state, text, draw, on) {
+        if state.picking {
+            state.picking = false
+            choose_folder(mut state)
+            scene.invalidate()
+        }
+        if state.change_group != 0 {
+            let ok = if state.change_group < 3 { add_collection(state, state.change_group == 2) } else { stack_files(state, state.change_group == 4) }
+            state.change_group = 0
+            if ok { state.reload = true } else { state.status = "Check the name, rules, or selection." }
+            scene.invalidate()
+        }
+        if state.running {
+            state.running = false
+            let batch: Vec<Asset> = []
+            for i in state.batch { batch.push(state.assets[i].clone()) }
+            if state.output.mode is .Import { batch = media(state.directory) }
+            state.status = if state.output.mode is .Sheet { contact_sheet(batch, state.output) } else { process(batch, state.output, state.database) }
+            if state.status.starts_with("Completed") && !(state.output.mode is .Export) { state.refresh = true }
+            scene.invalidate()
+        }
+        if state.removing != 0 {
+            if hide_folder(state.database, state.removing) { state.reload = true }
+            else { state.status = "Unable to remove folder"; state.removing = 0 }
+            scene.invalidate()
+        }
+        if state.show_file != 0 {
+            if !show_asset(state.assets[state.selected], state.show_file == 2) { state.status = "Unable to open file" }
+            state.show_file = 0
+            scene.invalidate()
+        }
+        if !state.trashing.is_empty() {
+            trash_selection(mut state)
+            if !state.reload && !state.refresh { state.trashing.clear() }
+            scene.invalidate()
+        }
+        if state.scanning || state.refresh || state.reload {
+            let ok = true
+            if state.scanning { ok = scan(state.database, state.directory) }
+            else if state.refresh { for f in state.folders { if !scan(state.database, f.path) { ok = false } } }
+            state.refresh = false
+            if ok {
+                for a in state.assets { if !a.thumb.is_none() { sh.release_image(a.thumb) } }
+                let restored = load(state.database) catch { _ => return }
+                if state.removing != 0 || !state.trashing.is_empty() {
+                    restored.panels = state.panels
+                    restored.tile = state.tile
+                    restored.order = state.order
+                    restored.status = state.status.clone()
+                }
+                if (state.removing != 0 && state.folder != state.removing) || !state.trashing.is_empty() {
+                    restored.folder = state.folder
+                    restored.collection = state.collection
+                    restored.query = state.query.clone()
+                    restored.kind = state.kind.clone()
+                    restored.color = state.color.clone()
+                    restored.stars = state.stars
+                    restored.exact_stars = state.exact_stars
+                    restored.criteria = state.criteria.clone()
+                    restored.expanded = state.expanded
+                    filter(mut restored)
+                    if !restored.visible.is_empty() {
+                        let pos = state.visible.index_of(state.selected) ?? 0
+                        restored.selected = restored.visible[std.num.min(pos, restored.visible.len() - 1)]
+                    }
+                }
+                if state.scanning {
+                    for f in restored.folders { if f.path == state.directory { restored.folder = f.id } }
+                }
+                restored.palette = state.palette.clone()
+                restored.window_controls = state.window_controls
+                if state.preview {
+                    sync_strip(mut sh, mut state, 0.0)
+                    if state.full_image is .Some(a) { if !a.thumb.is_none() { sh.release_image(a.thumb) } }
+                    restored.preview = !restored.visible.is_empty()
+                    if !restored.preview { ui.dispatch_with(mut scene, mut state, .Cancel, draw, on) }
+                }
+                state = move restored
+                filter(mut state)
+                thumbnails(mut sh, mut state)
+            } else { state.status = "Unable to index folder" }
+            state.scanning = false
+            scene.invalidate()
+        }
+        if state.xmp != 0 {
+            state.status = exchange(mut state.assets[state.selected], state.xmp > 0)
+            if state.status == "Imported XMP" { state.dirty = true }
+            state.xmp = 0
+            scene.invalidate()
+        }
+        if !state.edits.is_empty() {
+            state.status = "Saved"
+            for i in state.edits { if !save(state.database, state.assets[i]) { state.status = "Unable to save changes" } }
+            state.edits.clear()
+            filter(mut state)
+            scene.invalidate()
+        }
+        if state.dirty {
+            state.status = if save(state.database, state.assets[state.selected]) { "Saved" } else { "Unable to save changes" }
+            let a = state.assets[state.selected]
+            let words = std.text.join(a.tags, " ")
+            state.assets[state.selected].search = std.text.lower("${a.path} ${a.kind} $words")
+            state.dirty = false
+            filter(mut state)
+            scene.invalidate()
+        }
+        if state.preview && state.visible.is_empty() { ui.dispatch_with(mut scene, mut state, .Cancel, draw, on) }
+        if state.full_image is .Some(a) {
+            if !state.preview || a.id != state.assets[state.selected].id {
+                if !a.thumb.is_none() { sh.release_image(a.thumb) }
+                state.full_image = .None
+            }
+        }
+        if state.preview && state.full_image is .None {
+            let a = state.assets[state.selected].clone()
+            a.thumb = ui.ImageId.none()
+            upload(mut sh, mut a, 4096)
+            state.full_image = .Some(move a)
+            scene.invalidate()
+        }
+        if state.preview || state.strip_end > 0 {
+            let width = if scene.rect_of(ui.key("root")) is .Some(rect) { rect.w } else { 1280.0 }
+            sync_strip(mut sh, mut state, width)
+        }
+        let kind = scene.step_with(state, mut sh, text, draw)
+        if !(kind is .Idle) {
+            let _ = sh.present(mut scene, kind, scene.wants_frame())
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let executable = std.sys.Process.self_path() ?? "."
+        let args = std.os.args()
+        let desktop = std.sys.Env.var("XDG_CURRENT_DESKTOP").unwrap_or("")
+        let wayland = std.sys.Env.var_non_empty("WAYLAND_DISPLAY").is_some()
+        // GNOME's Wayland compositor leaves the title bar to the client. Its X11
+        // window manager supplies native minimize, maximize and close controls.
+        if std.os.linux() && wayland && desktop.contains("GNOME") && std.sys.Env.var_non_empty("DISPLAY").is_some() && !args.contains("--headless-render") {
+            let env = std.sys.EnvMap.from(std.sys.Env.vars()) catch { _ => return 1 }
+            let argv: Vec<str> = [executable.clone()]
+            argv.append_cloned(args)
+            provide { std.sys.ProcSys } {
+                let _ = std.sys.exec_replace(executable, argv, env.unset("WAYLAND_DISPLAY")) catch { _ => return 1 }
+            }
+        }
+        let path = catalog_path()
+        let dir = std.path.parent(path) ?? "."
+        std.sys.Fs.make_dir_all(dir) catch { _ => return 1 }
+        let state = load(path) catch { _ => return 1 }
+        if state.folders.len() == 1 { state.folder = state.folders[0].id }
+        let base = std.path.parent(executable) ?? "."
+        let samples = std.path.join(base, "../samples")
+        if state.needs_samples && (std.sys.Fs.exists(samples) ?? false) {
+            if scan(path, samples) { state = load(path) catch { _ => return 1 } }
+        }
+        let sh = ui.Window.open(1280.0, 820.0, "Blood Bank", .Dark, .Standard {})
+        if !sh.is_open() { return 2 }
+        defer sh.close()
+        state.window_controls = std.os.linux() && wayland && desktop.contains("GNOME")
+        state.palette = palette(mut sh, std.path.join(base, "../bloodbank.png"))
+        run(mut sh, mut state, args.contains("--headless-render"))
+        0
+    }
+}

@@ -1,0 +1,104 @@
+namespace bank
+
+priv fn key_char(letter: str) -> ui.KeyIn {
+    .Char { ch: std.text.byte(letter, 0).to_u32() }
+}
+
+priv fn bindings(s: Library, mut v: ui.View<Message>) {
+    let cmd = ui.Mods { cmd: true }
+    let shift = ui.Mods { cmd: true, shift: true }
+    let filter = ui.Mods { cmd: true, opt: true }
+    v.key(.F { n: 1 }, ui.Mods {}, .Shortcuts)
+    v.key(key_char("/"), cmd, .Shortcuts)
+    if !s.preview {
+        v.key(.F { n: 5 }, ui.Mods {}, .Refresh)
+        v.key(.Tab, ui.Mods {}, .Panels)
+        v.key(key_char("a"), cmd, .SelectAll)
+        v.key(key_char("a"), shift, .Deselect)
+        v.key(key_char("i"), shift, .Invert)
+        v.key(key_char("f"), cmd, .Grouping)
+        v.key(key_char("a"), filter, .ClearFilters)
+        v.key(key_char("="), cmd, .Resize(20))
+        v.key(key_char("+"), cmd, .Resize(20))
+        v.key(key_char("-"), cmd, .Resize(-20))
+        v.key(key_char("="), shift, .Resize(60))
+        v.key(key_char("+"), shift, .Resize(60))
+        v.key(key_char("-"), shift, .Resize(-60))
+        for n in 1..6u64 {
+            let key = ui.KeyIn.Char { ch: 48u32 + n.to_u32() }
+            v.key(key, filter, .Stars(0 - n.to_i64()))
+            v.key(key, ui.Mods { cmd: true, opt: true, shift: true }, .ExactStars(n.to_i64()))
+            v.key(.Char { ch: std.text.byte("!@#$%", n - 1).to_u32() }, ui.Mods { cmd: true, opt: true, shift: true }, .ExactStars(n.to_i64()))
+        }
+        if !s.visible.is_empty() { v.key(key_char("b"), cmd, .Review) }
+        if s.batch.len() > 1 {
+            v.key(key_char("g"), cmd, .CreateGroup(3))
+        }
+    }
+    if s.visible.is_empty() { return }
+    v.key(.Left, ui.Mods {}, .Previous)
+    v.key(.Right, ui.Mods {}, .Next)
+    v.key(.Home, ui.Mods {}, .Jump(false))
+    v.key(.End, ui.Mods {}, .Jump(true))
+    v.key(.Space, ui.Mods {}, if s.slideshow { .Pause } else { .TogglePreview })
+    v.key(key_char("l"), cmd, .Slideshow)
+    if s.preview {
+        v.key(key_char("+"), ui.Mods { shift: true }, .Zoom(1))
+        v.key(key_char("+"), ui.Mods {}, .Zoom(1))
+        v.key(key_char("="), ui.Mods {}, .Zoom(1))
+        v.key(key_char("-"), ui.Mods {}, .Zoom(-1))
+        v.key(key_char("+"), shift, .Zoom(1))
+        v.key(key_char("="), cmd, .Zoom(1))
+        v.key(key_char("-"), cmd, .Zoom(-1))
+    }
+    v.key(.Enter, ui.Mods {}, .ShowFile(false))
+    if !s.deselected && !s.slideshow {
+        v.key(.Delete, ui.Mods {}, .Trash)
+        v.key(.Backspace, ui.Mods {}, .Trash)
+        v.key(.Backspace, cmd, .Trash)
+    }
+    v.key(key_char("o"), cmd, .ShowFile(false))
+    v.key(key_char("'"), cmd, .ToggleStar)
+    if !s.preview {
+        v.key(.F { n: 2 }, ui.Mods {}, .Rename)
+        v.key(key_char("r"), shift, .Rename)
+        v.key(key_char("i"), cmd, .Metadata)
+        if s.assets[s.selected].stack != 0 { v.key(key_char("g"), shift, .CreateGroup(4)) }
+    }
+    for n in 0..6u64 {
+        v.key(.Char { ch: 48u32 + n.to_u32() }, cmd, .Stars(n.to_i64()))
+    }
+    let labels = ["Red", "Yellow", "Green", "Blue"]
+    for n in 0..4u64 {
+        let key = ui.KeyIn.Char { ch: 54u32 + n.to_u32() }
+        v.key(key, cmd, .Color(labels[n].clone()))
+        if !s.preview { v.key(key, filter, .FilterColor(labels[n].clone())) }
+    }
+}
+
+priv fn shortcut_help(mut v: ui.View<Message>) {
+    let cmd = if std.os.macos() { "Cmd" } else { "Ctrl" }
+    let alt = if std.os.macos() { "Option" } else { "Alt" }
+    v.scroll("shortcuts", ui.Box { h: .Fill, pad: ui.Insets.all(28.0), gap: 10.0 }) { mut v =>
+        v.row("header", ui.Box { align: .Center, gap: 16.0 }) { mut v =>
+            label(mut v, "heading", "Keyboard shortcuts", 22.0, shade(246))
+            action(mut v, "close", "Close", false, .Cancel)
+        }
+        let rows = [
+            "Arrows   Navigate     Shift + arrows   Extend selection     Home / End   First / last",
+            "Space   Full-screen preview     Esc   Close     Tab   Toggle panels     F5   Refresh",
+            "Preview   + / − or scroll to zoom     $cmd + L   Slideshow     Space   Pause or resume",
+            "$cmd + A   Select all     $cmd + Shift + A   Deselect     $cmd + Shift + I   Invert",
+            "$cmd + click   Toggle selection     $cmd + B   Review selection",
+            "$cmd + 0–5   Set stars     $cmd + '   Toggle one star",
+            "$cmd + 6–9   Red, yellow, green, blue labels",
+            "$cmd + $alt + 1–5   Minimum stars     Add Shift for exact stars",
+            "$cmd + $alt + 6–9   Filter labels     $cmd + $alt + A   Clear filters",
+            "$cmd + plus or minus   Resize thumbnails     Add Shift for larger steps",
+            "$cmd + F   Advanced search     $cmd + I   Metadata     $cmd + O   Open",
+            "$cmd + G   Stack     $cmd + Shift + G   Ungroup",
+            "F2 or $cmd + Shift + R   Rename     Delete or Backspace   Move to Trash"
+        ]
+        for i in 0..rows.len() { label(mut v, "line$i", rows[i], 16.0, shade(218)) }
+    }
+}

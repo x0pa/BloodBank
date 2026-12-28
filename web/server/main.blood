@@ -1,0 +1,39 @@
+namespace site
+
+priv const FILES: [str; 12] = [
+    "index.html", "style.css", "app.js", "icons.js", "assets/bloodbank.png", "assets/inter.woff2",
+    "assets/ribbon.webp", "assets/library.webp", "assets/review.webp", "assets/metadata.webp",
+    "assets/workflow.webp", "assets/sheet.webp"
+]
+
+priv fn mime(name: str) -> str {
+    if name.ends_with(".webp") { return "image/webp" }
+    if name.ends_with(".png") { return "image/png" }
+    if name.ends_with(".woff2") { return "font/woff2" }
+    if name.ends_with(".css") { return "text/css; charset=utf-8" }
+    if name.ends_with(".js") { return "text/javascript; charset=utf-8" }
+    "text/html; charset=utf-8"
+}
+
+priv layer Landing: http.App needs { std.sys.Fs } {
+    fn routes(mut builder: http.RouterBuilder) fails { http.RouteConflict } {
+        builder.add(.Get, "/", 0)?
+        for i in 0..FILES.len() {
+            builder.add(.Get, "/${FILES[i]}", (i+1).to_u32())?
+        }
+    }
+    fn handle(mut request: http.Request) -> http.Response {
+        if http.unmatched_response(request) is .Some(response) { return response }
+        let name = if request.route_id == 0 { "index.html" } else { FILES[request.route_id.to_u64()-1].clone() }
+        let data = std.sys.Fs.read_regular_bounded_nofollow("../$name", 4000000) catch { _ => return http.Response.text(404, "Not found") }
+        http.Response.bytes(200, data.into_vec()).with_header("Content-Type", mime(name))
+    }
+}
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict, std.Malformed } {
+    provide { std.sys.Host, Landing } {
+        let address = std.sys.Env.var_non_empty("BLOOD_BANK_BIND").unwrap_or("127.0.0.1")
+        let ip = std.sys.Ipv4Addr.parse(address)?
+        http.serve_with(8080, http.ServeOptions { addr: ip.bits() }, { _ => .Continue })?
+    }
+}

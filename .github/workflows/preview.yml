@@ -1,0 +1,92 @@
+name: Preview builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux-x86_64
+            digest: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+          - runner: macos-15
+            target: macos-arm64
+            digest: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
+    env:
+      BLOOD_SOURCE: ${{ github.workspace }}/.blood/blood
+      WGPU_NATIVE: ${{ github.workspace }}/.blood/wgpu
+      XDG_CACHE_HOME: ${{ github.workspace }}/.blood/cache
+      BLOOD_CPU: generic
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Blood 0.0.25
+        run: |
+          archive=blood-0.0.25-${{ matrix.target }}.tar.gz
+          curl -fLsS --retry 3 "https://github.com/anomalyco/blood/releases/download/v0.0.25/$archive" -o "$archive"
+          echo "${{ matrix.digest }}  $archive" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/compiler"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/compiler"
+          echo "$RUNNER_TEMP/compiler" >> "$GITHUB_PATH"
+          git clone --depth 1 --branch v0.0.25 https://github.com/anomalyco/blood.git "$BLOOD_SOURCE"
+          test "$(git -C "$BLOOD_SOURCE" rev-parse HEAD)" = 427981f4d5a53da52eaa1f70b75170bd23c2de46
+      - name: Linux graphics dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 lld-19 patchelf libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev libharfbuzz-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers
+          mkdir -p "$RUNNER_TEMP/tools"
+          ln -s /usr/bin/clang-19 "$RUNNER_TEMP/tools/clang"
+          ln -s /usr/bin/wasm-ld-19 "$RUNNER_TEMP/tools/wasm-ld"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          curl -fLsS --retry 3 https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip -o wgpu.zip
+          echo '95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu.zip' | sha256sum -c -
+          unzip -q wgpu.zip -d "$WGPU_NATIVE"
+      - name: Build and test
+        run: |
+          blood --version
+          blood run -- --build-only
+          cd "$XDG_CACHE_HOME/bloodbank/v0.0.25"
+          if [ "$RUNNER_OS" = Linux ]; then export BLOOD_CC="$PWD/wgpu-clang"; fi
+          blood check app
+          blood test app
+      - name: Make Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p releases/BloodBank/native releases/BloodBank/lib
+          cp -R samples bloodbank.png releases/BloodBank/
+          cp native/bloodbank-native releases/BloodBank/native/
+          cp "$WGPU_NATIVE/lib/libwgpu_native.so" releases/BloodBank/lib/
+          patchelf --set-rpath '$ORIGIN/../lib' releases/BloodBank/native/bloodbank-native
+          ldd releases/BloodBank/native/bloodbank-native | grep 'BloodBank/native/../lib/libwgpu_native.so'
+          tar -czf releases/BloodBank-linux-x86_64.tar.gz -C releases BloodBank
+      - name: Make Apple Silicon app
+        if: runner.os == 'macOS'
+        run: |
+          app="releases/Blood Bank.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$RUNNER_TEMP/BloodBank.iconset"
+          cp -R samples bloodbank.png "$app/Contents/"
+          cp packaging/Info.plist "$app/Contents/"
+          cp native/bloodbank-native "$app/Contents/MacOS/"
+          for n in 16 32 128 256 512; do
+            sips -z "$n" "$n" bloodbank.png --out "$RUNNER_TEMP/BloodBank.iconset/icon_${n}x${n}.png"
+            sips -z "$((n*2))" "$((n*2))" bloodbank.png --out "$RUNNER_TEMP/BloodBank.iconset/icon_${n}x${n}@2x.png"
+          done
+          iconutil -c icns "$RUNNER_TEMP/BloodBank.iconset" -o "$app/Contents/Resources/BloodBank.icns"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" releases/BloodBank-macos-arm64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.target }}
+          path: releases/BloodBank-${{ matrix.target }}.*
+          if-no-files-found: error

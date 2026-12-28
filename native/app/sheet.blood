@@ -1,0 +1,79 @@
+namespace bank
+
+priv fn pdf_object(mut pdf: std.bytes.Bytes, mut offsets: Vec<u64>) -> u64 {
+    let id = offsets.len()
+    offsets.push(pdf.len())
+    pdf.push_str("$id 0 obj\n")
+    id
+}
+
+priv fn sheet_caption(name: str) -> str {
+    let caption = std.bytes.Bytes.new()
+    for i in 0..std.num.min(name.len(), 38u64) {
+        let ch = name.byte(i)
+        if ch == 40 || ch == 41 || ch == 92 { caption.push_byte(92) }
+        caption.push_byte(if ch >= 32 && ch <= 126 { ch } else { 63 })
+    }
+    caption.to_str() ?? ""
+}
+
+priv fn sheet_bytes(items: Vec<Asset>) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let pdf = std.bytes.Bytes.new()
+    pdf.push_str("%PDF-1.4\n")
+    let offsets: Vec<u64> = [0, 0, 0]
+    let font = pdf_object(mut pdf, mut offsets)
+    pdf.push_str("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n")
+    let pages = (items.len()+11)/12
+    let kids = ""
+    for page in 0..pages {
+        let content = ""
+        let refs = ""
+        for n in 0..std.num.min(12u64, items.len()-page*12) {
+            let asset = items[page*12+n]
+            let photo = fit(decode_asset(asset.path)?, 520, 520)?
+            let pixels = image.jpeg_encode(photo, 85)?
+            let id = pdf_object(mut pdf, mut offsets)
+            pdf.push_str("<< /Type /XObject /Subtype /Image /Width ${photo.w} /Height ${photo.h} /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode /Length ${pixels.len()} >>\nstream\n")
+            pdf.push_bytes(pixels.view_of())
+            pdf.push_str("\nendstream\nendobj\n")
+            refs.push("/Im$n $id 0 R ")
+            let scale = std.num.min(172.0/photo.w.to_f32(), 170.0/photo.h.to_f32())
+            let w = (photo.w.to_f32()*scale).to_u64()
+            let h = (photo.h.to_f32()*scale).to_u64()
+            let x = 28+n%3*180
+            let y = 630-n/3*195
+            let dx = x+(172-w)/2
+            let dy = y+(170-h)/2
+            let caption = sheet_caption(asset.name)
+            content.push("q $w 0 0 $h $dx $dy cm /Im$n Do Q\nBT /F 8 Tf $x ${y-12} Td ($caption) Tj ET\n")
+        }
+        content.push("BT /F 10 Tf 510 20 Td (${page+1} / $pages) Tj ET\n")
+        let stream = pdf_object(mut pdf, mut offsets)
+        pdf.push_str("<< /Length ${content.len()} >>\nstream\n$content\nendstream\nendobj\n")
+        let id = pdf_object(mut pdf, mut offsets)
+        kids.push("$id 0 R ")
+        pdf.push_str("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F $font 0 R >> /XObject << $refs >> >> /Contents $stream 0 R >>\nendobj\n")
+    }
+    offsets[1] = pdf.len()
+    pdf.push_str("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    offsets[2] = pdf.len()
+    pdf.push_str("2 0 obj\n<< /Type /Pages /Count $pages /Kids [$kids] >>\nendobj\n")
+    let start = pdf.len()
+    pdf.push_str("xref\n0 ${offsets.len()}\n0000000000 65535 f \n")
+    for i in 1..offsets.len() {
+        let val = "${offsets[i]}"
+        let pad = std.text.repeat("0", 10-val.len())
+        pdf.push_str("$pad$val 00000 n \n")
+    }
+    pdf.push_str("trailer\n<< /Size ${offsets.len()} /Root 1 0 R >>\nstartxref\n$start\n%%EOF\n")
+    pdf.into_vec()
+}
+
+priv fn contact_sheet(items: Vec<Asset>, opts: Output) -> str needs { std.sys.Fs } {
+    if items.is_empty() || opts.folder == "" { return "Choose images and an output folder." }
+    let name = target_name(items[0], opts.pattern, 1, "pdf")
+    if name == "" { return "Choose a valid name." }
+    let data = sheet_bytes(items) catch { _ => return "Unable to read an image." }
+    write_new(std.path.join(opts.folder, name), data.view_of()) catch { _ => return "Choose a new filename or folder." }
+    "Created $name"
+}

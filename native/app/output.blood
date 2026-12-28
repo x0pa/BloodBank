@@ -1,0 +1,56 @@
+namespace bank
+
+priv fn output_form(s: Library, mut v: ui.View<Message>) {
+    let opts = s.output
+    v.col("output", ui.Box { gap: 14.0, pad: ui.Insets.all(32.0), max_w: 680.0 }) { mut v =>
+        if opts.mode is .Import {
+            label(mut v, "title", "Import from a mounted camera or card", 23.0, shade(245))
+            label(mut v, "source", "Source folder", 14.0, shade(180))
+            input(mut v, "source-path", "Source folder", s.directory, { move x => .Directory(move x) })
+            label(mut v, "backup", "Backup folder (optional)", 14.0, shade(180))
+            input(mut v, "backup-path", "Backup folder", opts.backup, { move x => .Backup(move x) })
+        } else {
+        label(mut v, "title", "File actions   ·   ${s.batch.len()} selected", 23.0, shade(245))
+        v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+            action(mut v, "rename", "Rename", opts.mode is .Rename, .Mode(.Rename))
+            action(mut v, "copy", "Copy", opts.mode is .Copy, .Mode(.Copy))
+            action(mut v, "move", "Move", opts.mode is .Move, .Mode(.Move))
+            action(mut v, "export", "Export", opts.mode is .Export, .Mode(.Export))
+            action(mut v, "sheet", "Contact sheet", opts.mode is .Sheet, .Mode(.Sheet))
+        }
+        }
+        if !(opts.mode is .Rename) {
+            label(mut v, "dest", "Destination folder", 14.0, shade(180))
+            input(mut v, "folder", "Destination", opts.folder, { move x => .Destination(move x) })
+        }
+        label(mut v, "pattern", "Name pattern   ·   {name}   {date}   {n}", 14.0, shade(180))
+        input(mut v, "name", "Name pattern", opts.pattern, { move x => .Pattern(move x) })
+        if opts.mode is .Export {
+            v.row("formats", ui.Box { gap: 10.0 }) { mut v =>
+                for fmt in ["JPEG","PNG","WebP"] { action(mut v, fmt, fmt, opts.format == fmt, .Format(fmt.clone())) }
+            }
+            v.row("sizes", ui.Box { gap: 12.0 }) { mut v =>
+                v.col("maxW", ui.Box { gap: 5.0 }) { mut v =>
+                    label(mut v, "w", "Max width", 14.0, shade(180))
+                    input(mut v, "width", "Width", opts.width, { move x => .Width(move x) })
+                }
+                v.col("maxH", ui.Box { gap: 5.0 }) { mut v =>
+                    label(mut v, "h", "Max height", 14.0, shade(180))
+                    input(mut v, "height", "Height", opts.height, { move x => .Height(move x) })
+                }
+                v.col("quality", ui.Box { gap: 5.0 }) { mut v =>
+                    label(mut v, "q", "JPEG quality", 14.0, shade(180))
+                    input(mut v, "quality", "Quality", opts.quality, { move x => .Quality(move x) })
+                }
+            }
+        }
+        if opts.mode is .Sheet {
+            label(mut v, "layout", "A4   ·   3 columns   ·   4 rows per page", 15.0, shade(205))
+        }
+        label(mut v, "message", s.status, 14.0, shade(210))
+        v.row("buttons", ui.Box { gap: 10.0 }) { mut v =>
+            action(mut v, "cancel", "Close", false, .Cancel)
+            action(mut v, "apply", "Run", true, .Run)
+        }
+    }
+}

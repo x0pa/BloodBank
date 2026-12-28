@@ -1,0 +1,311 @@
+namespace bank
+
+priv fn shade(n: u8) -> ui.Color { ui.Color.srgb(n, n, n+3, 1.0) }
+priv fn red() -> ui.Color { ui.Color.srgb(255, 74, 92, 1.0) }
+priv fn label(mut v: ui.View<Message>, key: str, text: str, size: f32, ink: ui.Color) {
+    v.text_box(key, text, .Fixed { pt: v.measure_text(text, ui.Font.sized(size, ui.FACE_USER)) + 8.0 }, .Fixed { pt: size + 6.0 }, v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(size, ui.FACE_USER) }))
+}
+priv fn action(mut v: ui.View<Message>, key: str, text: str, active: bool, move msg: Message) {
+    let bg = if active { ui.Color.srgb(74, 30, 37, 1.0) } else { shade(40) }
+    let ink = if active { red() } else { shade(225) }
+    v.button_styled(key, text, v.style(ui.Style {
+        color: .Some(ink), bg: .Some(bg), hover_bg: .Some(shade(60)), radius: 7.0,
+        pad: ui.Insets.all(9.0), font: ui.Font.sized(14.0, ui.FACE_USER)
+    }), move msg)
+}
+priv fn input(mut v: ui.View<Message>, key: str, hint: str, value: str, send: |move str| -> Message) {
+    let style = v.style(ui.Style { radius: 8.0, bg: .Some(shade(24)), border: .Some(shade(65)), border_w: 1.0 })
+    v.field(key, hint, value, ui.FieldSpec { style }, send)
+}
+priv fn stars(mut v: ui.View<Message>, value: i64, filtering: bool) {
+    v.row("stars", ui.Box { gap: 3.0 }) { mut v =>
+        for i in 1..6u64 {
+            let n = i.to_i64()
+            let ink = if n <= value { ui.Color.srgb(255, 181, 88, 1.0) } else { shade(118) }
+            let style = v.style(ui.Style { color: .Some(ink), bg: .Some(shade(34)), hover_bg: .Some(shade(55)), font: ui.Font.sized(20.0, ui.FACE_USER) })
+            v.button_styled("s$i", "★", style, .Stars(if filtering { 0 - n } else { n }))
+        }
+    }
+}
+priv fn sidebar(s: Library, mut v: ui.View<Message>) {
+    v.scroll("side", ui.Box { w: .Fixed { pt: 210.0 }, h: .Fill, pad: ui.Insets.all(16.0), gap: 10.0, style: v.style(ui.Style { bg: .Some(shade(33)) }) }) { mut v =>
+        action(mut v, "all", "All assets   ${s.assets.len()}", s.folder == 0, .Folder(0))
+        action(mut v, "fav", "♥   Favorites", s.folder == -1, .Folder(-1))
+        label(mut v, "folders", "FOLDERS", 12.0, shade(162))
+        for folder in s.folders {
+            let id = folder.id
+            v.col("f$id", ui.Box { gap: 4.0 }) { mut v =>
+                action(mut v, "name", folder.name, s.folder == id, .Folder(id))
+                if s.folder_menu == id {
+                    action(mut v, "remove", "Remove from library", true, .RemoveFolder(id))
+                    action(mut v, "dismiss", "Cancel", false, .Cancel)
+                }
+            }
+            v.on_input { move event =>
+                if event.kind is .Down { button: .Right, .. } { return .Send(.FolderMenu(id)) }
+                if std.os.macos() && event.mods.ctrl && event.kind is .Down { button: .Left, .. } { return .Send(.FolderMenu(id)) }
+                .Pass
+            }
+        }
+        label(mut v, "groups", "COLLECTIONS", 12.0, shade(162))
+        for group in s.collections { action(mut v, "c${group.id}", group.name, s.collection == group.id, .Collection(group.id)) }
+        action(mut v, "grouping", "Advanced search", false, .Grouping)
+        label(mut v, "filters", "FILTERS", 12.0, shade(162))
+        label(mut v, "rate", "Minimum rating", 14.0, shade(205))
+        stars(mut v, s.stars, true)
+        label(mut v, "color", "Color label", 14.0, shade(205))
+        colors(s, mut v, s.color, true)
+        label(mut v, "kind", "File type", 14.0, shade(205))
+        action(mut v, "types", if s.kind == "" { "All types" } else { s.kind.clone() }, s.kind != "", .Kind)
+        action(mut v, "clear", "Clear filters", false, .ClearFilters)
+    }
+}
+priv fn picture(a: Asset, mut v: ui.View<Message>, w: f32, h: f32) {
+    if a.thumb.is_none() {
+        label(mut v, "kind", a.kind, 16.0, shade(155))
+        return
+    }
+    let factor = std.num.min(w / a.width.to_f32(), h / a.height.to_f32())
+    v.image("photo", ui.Size { w: a.width.to_f32() * factor, h: a.height.to_f32() * factor }, a.thumb)
+}
+priv fn image_actions(s: Library, mut v: ui.View<Message>) {
+    let a = s.assets[s.selected]
+    v.col("menu", ui.Box { w: .Hug, gap: 5.0, pad: ui.Insets.all(6.0), style: v.style(ui.Style { bg: .Some(shade(28)), radius: 8.0 }) }) { mut v =>
+        action(mut v, "preview", if s.preview { "Close preview" } else { "Preview" }, false, .TogglePreview)
+        action(mut v, "open", "Open", false, .ShowFile(false))
+        action(mut v, "reveal", "Show in folder", false, .ShowFile(true))
+        action(mut v, "favorite", if a.favorite { "Unfavorite" } else { "Favorite" }, false, .Favorite)
+        if !s.preview {
+            action(mut v, "metadata", "Metadata", false, .Metadata)
+            action(mut v, "rename", "Rename", false, .Rename)
+        }
+        action(mut v, "trash", "Move to Trash", true, .Trash)
+        action(mut v, "dismiss", "Cancel", false, .Cancel)
+    }
+}
+priv fn card(s: Library, i: u64, mut v: ui.View<Message>, width: f32) {
+    let a = s.assets[i]
+    let selected = (i == s.selected && !s.deselected) || s.batch.contains(i)
+    let style = v.style(ui.Style { radius: 9.0, border_w: 2.0, border: .Some(if selected { red() } else { shade(32) }),
+        bg: .Some(shade(32)), hover_bg: .Some(shade(45)), clip_children: true })
+    v.col("asset$i", ui.Box { w: .Fixed { pt: width }, gap: 6.0, pad: ui.Insets.all(6.0), style }) { mut v =>
+        v.on_click(.Pick(i))
+        let h = (width - 12.0) * 0.75
+        v.col("media", ui.Box { h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v =>
+            picture(a, mut v, width - 12.0, h)
+        }
+        v.on_input { move event =>
+            if event.kind is .Down { button: .Right, .. } { return .Send(.ImageMenu(i)) }
+            if event.kind is .Down { button: .Left, clicks } {
+                if std.os.macos() && event.mods.ctrl { return .Send(.ImageMenu(i)) }
+                if event.mods.cmd { return .Send(.ToggleAsset(i)) }
+                return .Send(if clicks == 2 { .Open(i) } else { .Pick(i) })
+            }
+            .Pass
+        }
+        v.row("caption", ui.Box { align: .Center, gap: 5.0, h: .Fixed { pt: 24.0 } }) { mut v =>
+            let btn = v.style(ui.Style { bg: .Some(if s.batch.contains(i) { red() } else { shade(49) }), radius: 5.0, color: .Some(shade(242)), font: ui.Font.sized(13.0, ui.FACE_USER) })
+            v.button_box("batch", if s.batch.contains(i) { "✓" } else { "+" }, .Fixed { pt: 23.0 }, .Fixed { pt: 23.0 }, btn, .Batch(i))
+            v.text_box("name", a.name, .Fill, .Fixed { pt: 22.0 }, v.style(ui.Style { color: .Some(shade(240)), font: ui.Font.sized(13.0, ui.FACE_USER) }))
+        }
+        let marks = ""
+        for j in 0..std.num.min(a.rating.to_u64(), 5u64) { marks.push("★") }
+        v.row("badges", ui.Box { gap: 5.0, align: .Center, h: .Fixed { pt: 19.0 } }) { mut v =>
+            v.text_box("rating", marks, .Fixed { pt: 82.0 }, .Hug, v.style(ui.Style { color: .Some(ui.Color.srgb(255, 181, 88, 1.0)), font: ui.Font.sized(14.0, ui.FACE_USER) }))
+            color_mark(s, mut v, a.color)
+            if a.favorite { v.space(); label(mut v, "heart", "♥", 16.0, red()) }
+        }
+        if s.image_menu && s.selected == i { image_actions(s, mut v) }
+    }
+}
+priv fn gallery(s: Library, mut v: ui.View<Message>, available: f32) {
+    let cols = std.num.max(1u64, (available / s.tile.to_f32()).to_u64())
+    let width = (available - 32.0 - (cols-1).to_f32()*12.0) / cols.to_f32()
+    v.col("gallery", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+        v.key(.Left, ui.Mods { shift: true }, .ExtendLeft(cols))
+        v.key(.Right, ui.Mods { shift: true }, .ExtendRight(cols))
+        v.key(.Up, ui.Mods {}, .MoveRow(false, cols, false))
+        v.key(.Down, ui.Mods {}, .MoveRow(true, cols, false))
+        v.key(.Up, ui.Mods { shift: true }, .MoveRow(false, cols, true))
+        v.key(.Down, ui.Mods { shift: true }, .MoveRow(true, cols, true))
+        v.row("top", ui.Box { align: .Center, pad: ui.Insets.all(16.0), gap: 12.0, h: .Fixed { pt: 62.0 } }) { mut v =>
+            let title = if s.folder == -1 { "Favorites" } else { "All assets" }
+            for f in s.folders { if f.id == s.folder { title = f.name.clone() } }
+            for c in s.collections { if c.id == s.collection { title = c.name.clone() } }
+            label(mut v, "title", title, 21.0, shade(242))
+            label(mut v, "count", if s.batch.len() > 1 { "${s.batch.len()} selected" } else { "${s.visible.len()} assets" }, 13.0, shade(168))
+            v.space()
+            if s.batch.len() > 1 { action(mut v, "review", "Review", false, .Review) }
+            if s.batch.len() > 1 { action(mut v, "stack", "Stack", false, .CreateGroup(3)) }
+            if !s.visible.is_empty() && s.assets[s.selected].stack != 0 { action(mut v, "unstack", "Ungroup", false, .CreateGroup(4)) }
+            action(mut v, "expand", if s.expanded { "Collapse" } else { "Expand stacks" }, false, .Expand)
+            let order = if s.order == 0 { "Modified" } else if s.order == 1 { "Name" } else { "Rating" }
+            action(mut v, "sort", "Sort by $order", false, .Order)
+        }
+        v.scroll("grid", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets.all(16.0) }) { mut v =>
+            if s.visible.is_empty() { label(mut v, "empty", if s.status == "" { "No matching assets" } else { s.status.clone() }, 17.0, shade(168)) }
+            for r in 0..(s.visible.len() + cols - 1)/cols {
+                v.row("r$r", ui.Box { gap: 12.0 }) { mut v =>
+                    for j in r*cols..std.num.min((r+1)*cols, s.visible.len()) {
+                        card(s, s.visible[j], mut v, width)
+                    }
+                }
+            }
+        }
+    }
+}
+priv fn inspector(s: Library, mut v: ui.View<Message>) {
+    v.scroll("inspect", ui.Box { w: .Fixed { pt: 284.0 }, h: .Fill, gap: 12.0, pad: ui.Insets.all(16.0), style: v.style(ui.Style { bg: .Some(shade(33)) }) }) { mut v =>
+        if !s.visible.is_empty() {
+            let a = s.assets[s.selected]
+            picture(a, mut v, 252.0, 190.0)
+            label(mut v, "title", a.name, 18.0, shade(245))
+            v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+                action(mut v, "preview", "Preview", false, .TogglePreview)
+                action(mut v, "favorite", "♥ Favorite", a.favorite, .Favorite)
+            }
+            stars(mut v, a.rating, false)
+            action(mut v, "unrated", "Clear rating", false, .Stars(0))
+            action(mut v, "metadata", "Edit metadata / XMP", false, .Metadata)
+            label(mut v, "details", "FILE DETAILS", 12.0, shade(160))
+            label(mut v, "size", "${a.kind}   ·   ${a.size / 1024} KB", 14.0, shade(215))
+            label(mut v, "dimensions", "${a.width} × ${a.height} px", 14.0, shade(215))
+            label(mut v, "color", "COLOR LABEL", 12.0, shade(160))
+            colors(s, mut v, a.color, false)
+            label(mut v, "tags", "KEYWORDS", 12.0, shade(160))
+            for tag in a.tags { action(mut v, "tag-$tag", "$tag    ×", false, .RemoveTag(tag.clone())) }
+            input(mut v, "tag", "Keyword", s.draft, { move t => .Tag(move t) })
+            action(mut v, "add", "Add keyword", false, .AddTag)
+            label(mut v, "status", s.status, 13.0, shade(175))
+        }
+    }
+}
+priv fn strip_bounds(s: Library, width: f32) -> (u64, u64) {
+    let pos = s.visible.index_of(s.selected) ?? 0
+    let capacity = std.num.max(1u64, (std.num.max(0.0, width - 120.0) / 112.0).to_u64())
+    let count = std.num.min(capacity, s.visible.len())
+    let start = std.num.min(pos - std.num.min(pos, count / 2), s.visible.len() - count)
+    (start, start + count)
+}
+
+priv fn filmstrip(s: Library, mut v: ui.View<Message>, width: f32) {
+    let (start, end) = strip_bounds(s, width)
+    v.row("filmstrip", ui.Box {
+        h: .Fixed { pt: 94.0 }, gap: 8.0, align: .Center, justify: .Center,
+        style: v.style(ui.Style { bg: .Some(shade(22)) })
+    }) { mut v =>
+        action(mut v, "prev", "←", false, .Previous)
+        for j in start..end {
+            let i = s.visible[j]
+            let selected = i == s.selected
+            let style = v.style(ui.Style {
+                radius: 6.0, border_w: 2.0, border: .Some(if selected { red() } else { shade(46) }),
+                bg: .Some(shade(14)), hover_bg: .Some(shade(58)), clip_children: true
+            })
+            v.col("thumb$i", ui.Box {
+                w: .Fixed { pt: 104.0 }, h: .Fixed { pt: 74.0 }, align: .Center, justify: .Center, style
+            }) { mut v =>
+                v.on_click(.Pick(i))
+                if s.strip_thumbs.lookup(i) is .Some(a) { picture(a, mut v, 96.0, 66.0) }
+                else { picture(s.assets[i], mut v, 96.0, 66.0) }
+            }
+        }
+        action(mut v, "next", "→", false, .Next)
+    }
+}
+
+priv fn draw(s: Library, mut v: ui.View<Message>) {
+    let w = v.width()
+    let h = v.height()
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(shade(25)) }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Cancel)
+        if !s.shortcuts && !s.review && !s.grouping && !s.showing_metadata && !s.showing_output { bindings(s, mut v) }
+        if !s.preview && !s.shortcuts {
+            v.row("header", ui.Box { align: .Center, gap: 16.0, pad: ui.Insets.all(16.0), style: v.style(ui.Style { bg: .Some(shade(34)) }) }) { mut v =>
+                if std.os.macos() { v.rect("titlebar", ui.Box { w: .Fixed { pt: 56.0 } }) }
+                if !s.palette.logo.is_none() { v.image("logo", ui.Size { w: 30.0, h: 30.0 }, s.palette.logo) }
+                label(mut v, "brand", "Blood Bank", 23.0, shade(248))
+                input(mut v, "search", "Search assets", s.query, { move t => .Search(move t) })
+                if !s.visible.is_empty() { action(mut v, "output", "Output", false, .Output) }
+                action(mut v, "import", "Import", false, .Import)
+                action(mut v, "refresh", "Refresh", false, .Refresh)
+                v.button_styled("add", "+ Add folder", v.style(ui.Style { bg: .Some(ui.Color.srgb(213, 40, 64, 1.0)), hover_bg: .Some(red()), color: .Some(shade(250)), radius: 7.0, pad: ui.Insets.all(10.0) }), .AddFolder)
+                if s.window_controls { action(mut v, "close", "Close", false, .Quit) }
+            }
+        }
+        if s.shortcuts { shortcut_help(mut v) }
+        else if s.review { review(s, mut v, w, h) }
+        else if s.grouping { grouping(s, mut v) }
+        else if s.showing_metadata { metadata_view(s, mut v) }
+        else if s.showing_output { output_form(s, mut v) }
+        else if s.preview && !s.visible.is_empty() {
+            v.col("preview", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(shade(8)) }) }) { mut v =>
+                let a = s.assets[s.selected]
+                if s.full_image is .Some(full) {
+                    if full.id == a.id && !full.thumb.is_none() { a = full }
+                }
+                if !s.slideshow || s.paused {
+                    v.row("controls", ui.Box { h: .Fixed { pt: 52.0 }, align: .Center, gap: 12.0, pad: ui.Insets.all(8.0) }) { mut v =>
+                        let pos = (s.visible.index_of(s.selected) ?? 0) + 1
+                        label(mut v, "count", "$pos / ${s.visible.len()}", 14.0, shade(164))
+                        v.text_box("name", a.name, .Fill, .Hug, v.style(ui.Style { color: .Some(shade(232)), font: ui.Font.sized(15.0, ui.FACE_USER) }))
+                        if s.paused { action(mut v, "resume", "Resume", false, .Pause) }
+                        if s.zoom != 0 { action(mut v, "fit", "Fit", false, .Zoom(0)) }
+                        action(mut v, "done", "Close preview", true, .Cancel)
+                    }
+                }
+                v.row("image", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    let margin = if s.image_menu { 210.0 } else { 20.0 }
+                    let zoom = 1.0 + s.zoom.to_f32() * 0.25
+                    let reserved = if s.slideshow && !s.paused { 0.0 } else { 166.0 }
+                    picture(a, mut v, (w - margin) * zoom, std.num.max(1.0, h - reserved) * zoom)
+                    if s.image_menu { image_actions(s, mut v) }
+                }
+                v.on_input { move event =>
+                    if event.kind is .Wheel { dx, dy, .. } {
+                        let delta = if dy != 0.0 { dy } else { dx }
+                        if delta != 0.0 { return .Send(.Zoom(if delta > 0.0 { -1 } else { 1 })) }
+                    }
+                    if event.kind is .Down { button: .Right, .. } { return .Send(.ImageMenu(s.selected)) }
+                    if std.os.macos() && event.mods.ctrl && event.kind is .Down { button: .Left, .. } { return .Send(.ImageMenu(s.selected)) }
+                    if event.kind is .Down { button: .Left, .. } { return .Send(.Zoom(0)) }
+                    .Pass
+                }
+                if !s.slideshow || s.paused { filmstrip(s, mut v, w) }
+            }
+        } else {
+            v.row("workspace", ui.Box { h: .Fill }) { mut v =>
+                let side = s.panels && w >= 890.0
+                let inspect = s.panels && w >= 720.0
+                if side { sidebar(s, mut v) }
+                gallery(s, mut v, w - (if side { 210.0 } else { 0.0 }) - (if inspect { 284.0 } else { 0.0 }))
+                if inspect { inspector(s, mut v) }
+            }
+        }
+    }
+}
+
+priv fn review(s: Library, mut v: ui.View<Message>, w: f32, h: f32) {
+    v.col("review", ui.Box { gap: 12.0, pad: ui.Insets.all(18.0), h: .Fill }) { mut v =>
+        v.key(.Left, ui.Mods {}, .ReviewPage(false))
+        v.key(.Right, ui.Mods {}, .ReviewPage(true))
+        v.row("controls", ui.Box { gap: 12.0 }) { mut v =>
+            label(mut v, "title", "Review", 21.0, shade(240))
+            if s.review_start > 0 { action(mut v, "prev", "Previous", false, .ReviewPage(false)) }
+            if s.review_start + 4 < s.batch.len() { action(mut v, "next", "Next", false, .ReviewPage(true)) }
+            action(mut v, "done", "Close review", true, .Cancel)
+        }
+        let count = std.num.min(4u64, s.batch.len() - s.review_start)
+        for r in 0..(count+1)/2 {
+            v.row("row$r", ui.Box { gap: 12.0 }) { mut v =>
+                for i in 2*r..std.num.min(count, 2*r+2) {
+                    let a = s.assets[s.batch[s.review_start + i]]
+                    v.col("item$i", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                        picture(a, mut v, (w-55.0)/2.0, (h-220.0)/2.0)
+                        label(mut v, "name", a.name, 15.0, shade(225))
+                    }
+                }
+            }
+        }
+    }
+}

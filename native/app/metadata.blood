@@ -1,0 +1,128 @@
+namespace bank
+
+priv const FIELDS: [str; 10] = ["title", "caption", "creator", "copyright", "credit", "headline", "city", "country", "source", "instructions"]
+priv const XMP: [str; 10] = ["dc:title", "dc:description", "dc:creator", "dc:rights", "photoshop:Credit", "photoshop:Headline", "photoshop:City", "photoshop:Country", "photoshop:Source", "photoshop:Instructions"]
+
+priv fn property(mut text: std.bytes.Bytes, tag: str, value: str) {
+    text.push_str("<$tag>")
+    xml.escape_text(mut text, value)
+    text.push_str("</$tag>")
+}
+
+priv fn packet(a: Asset) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str(r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/">"#)
+    property(mut out, "xmp:Rating", "${a.rating}")
+    property(mut out, "xmp:Label", a.color)
+    for i in 0..FIELDS.len() {
+        let value = a.details.get(FIELDS[i]) ?? ""
+        if value == "" { continue }
+        let name = XMP[i]
+        if i >= 4 { property(mut out, name, value); continue }
+        let list = if i == 2 { "rdf:Seq" } else { "rdf:Alt" }
+        out.push_str("<$name><$list>")
+        if i == 2 { property(mut out, "rdf:li", value) }
+        else {
+            out.push_str(r#"<rdf:li xml:lang="x-default">"#)
+            xml.escape_text(mut out, value)
+            out.push_str("</rdf:li>")
+        }
+        out.push_str("</$list></$name>")
+    }
+    out.push_str("<dc:subject><rdf:Bag>")
+    for tag in a.tags { property(mut out, "rdf:li", tag) }
+    out.push_str("</rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>")
+    out.into_vec()
+}
+
+priv fn assign(mut a: Asset, key: str, value: str) {
+    if key == "xmp:Rating" { a.rating = std.num.min(5i64, std.num.max(0i64, std.num.parse_i64(value) ?? 0)) }
+    if key == "xmp:Label" { a.color = value.clone() }
+    if key == "dc:subject" && !a.tags.contains(value) { a.tags.push(value.clone()) }
+    for i in 0..FIELDS.len() {
+        if XMP[i] == key { a.details.insert(FIELDS[i].clone(), value.clone()) }
+    }
+}
+
+priv fn parse_packet(mut asset: Asset, data: [u8]) fails { xml.Error } {
+    let scan = xml.Scanner.new()
+    scan.try_push(data)?
+    scan.finish()
+    let key = ""
+    let depth: u64 = 0
+    let seen = false
+    while scan.next()? is .Token { token } {
+        let buffer = scan.buffer()
+        if token.kind is .StartTag || token.kind is .EmptyTag {
+            let name = std.text.from_utf8_slice(token.qualified(buffer)) ?? ""
+            if name == "rdf:Description" {
+                seen = true
+                let attrs = token.attrs(buffer)
+                while attrs.next(buffer) is .Some(attr) {
+                    assign(mut asset, std.text.from_utf8_slice(attr.qualified(buffer)) ?? "", attr.value(buffer))
+                }
+            }
+            if name == "dc:subject" { asset.tags.clear() }
+            if name.starts_with("dc:") || name.starts_with("xmp:") || name.starts_with("photoshop:") { key = name.clone() }
+            if token.kind is .StartTag { depth += 1 }
+        } else if token.kind is .EndTag {
+            if depth == 0 { fail .WrongState { at: token.start } }
+            depth -= 1
+            if (std.text.from_utf8_slice(token.qualified(buffer)) ?? "") == key { key = "" }
+        } else if token.kind is .Text && key != "" {
+            let value = xml.decode(token.content(buffer)).trim()
+            if value != "" { assign(mut asset, key, value) }
+        }
+    }
+    if !seen || depth != 0 { fail .WrongState { at: 0 } }
+}
+
+priv fn sidecar(path: str) -> str needs { std.sys.Fs } {
+    let full = "$path.xmp"
+    if std.sys.Fs.exists(full) ?? false { return full }
+    let dot = std.text.rfind(path, ".") ?? path.len()
+    let root = path[0..dot]
+    let short = "$root.xmp"
+    if std.sys.Fs.exists(short) ?? false { return short }
+    full
+}
+
+priv fn exchange(mut a: Asset, writing: bool) -> str needs { std.sys.Fs } {
+    let path = sidecar(a.path)
+    if writing {
+        let bytes = packet(a)
+        write_new(path, bytes.view_of()) catch { _ => return "Sidecar already exists or cannot be written." }
+        return "Wrote $path"
+    }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, 4000000) catch { _ => return "No readable XMP sidecar." }
+    let updated = a.clone()
+    parse_packet(mut updated, bytes.view_of()) catch { _ => return "Invalid XMP." }
+    a = move updated
+    "Imported XMP"
+}
+
+priv fn metadata_view(s: Library, mut v: ui.View<Message>) {
+    let a = s.assets[s.selected]
+    v.scroll("metadata", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets.all(26.0), max_w: 820.0 }) { mut v =>
+        label(mut v, "title", "Metadata   ·   ${a.name}", 22.0, shade(240))
+        for n in 0..5u64 {
+            v.row("pair$n", ui.Box { gap: 12.0 }) { mut v =>
+                for i in 2*n..2*n+2 {
+                    let key = FIELDS[i]
+                    v.col("col$i", ui.Box { gap: 6.0 }) { mut v =>
+                        label(mut v, "label", key, 14.0, shade(180))
+                        let value = a.details.get(key) ?? ""
+                        v.field(key, key, value, ui.FieldSpec {}, { move t => .Field(i, move t) })
+                    }
+                }
+            }
+        }
+        v.row("controls", ui.Box { gap: 10.0 }) { mut v =>
+            action(mut v, "save", "Save to catalog", true, .Save)
+            action(mut v, "read", "Import XMP", false, .Xmp(false))
+            action(mut v, "write", "New XMP sidecar", false, .Xmp(true))
+            action(mut v, "close", "Close", false, .Cancel)
+        }
+        label(mut v, "status", s.status, 14.0, shade(220))
+    }
+}

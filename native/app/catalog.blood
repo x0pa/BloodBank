@@ -1,0 +1,180 @@
+namespace bank
+
+priv struct Asset {
+    priv id: i64
+    priv folder: i64
+    priv path: str
+    priv name: str
+    priv kind: str
+    priv tags: Vec<str>
+    priv details: Map<str, str> = Map.new()
+    priv groups: Vec<i64> = []
+    priv stack: i64 = 0
+    priv position: i64 = 0
+    priv color: str
+    priv rating: i64
+    priv favorite: bool
+    priv size: i64
+    priv date: i64
+    priv search: str
+    priv thumb: ui.ImageId = ui.ImageId.none()
+    priv width: u32 = 0
+    priv height: u32 = 0
+}
+
+priv struct Group {
+    priv id: i64
+    priv name: str
+    priv path: str
+}
+
+priv fn number(value: bsqlite.OwnedVal) -> i64 {
+    if value is .Int(n) { return n }
+    0
+}
+
+priv fn string(value: bsqlite.OwnedVal) -> str {
+    if value is .Text(bytes) { return std.text.from_utf8_slice(bytes) ?? "" }
+    ""
+}
+
+priv fn catalog_path() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME").unwrap_or(".")
+    let dir = std.sys.Env.var_non_empty("XDG_DATA_HOME").unwrap_or(std.path.join(home, ".local/share"))
+    std.path.join(dir, "bloodbank/library.sqlite")
+}
+
+priv fn load(path: str) -> Library needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw(path)?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY, path TEXT UNIQUE); CREATE TABLE IF NOT EXISTS hidden_folders(folder INTEGER PRIMARY KEY); CREATE TABLE IF NOT EXISTS assets(id INTEGER PRIMARY KEY, path TEXT UNIQUE, folder INT REFERENCES folders ON DELETE CASCADE, size INT, date INT, kind TEXT, width INT, height INT, mode TEXT, rating INT DEFAULT 0, color TEXT DEFAULT '', favorite INT DEFAULT 0, tags TEXT DEFAULT '[]', present INT DEFAULT 1); CREATE TABLE IF NOT EXISTS collections(id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE); CREATE TABLE IF NOT EXISTS members(asset INT REFERENCES assets ON DELETE CASCADE, collection INT REFERENCES collections ON DELETE CASCADE, PRIMARY KEY(asset,collection))")?
+    let _ = db.exec("CREATE TABLE IF NOT EXISTS details(asset INTEGER PRIMARY KEY REFERENCES assets ON DELETE CASCADE, fields TEXT); CREATE TABLE IF NOT EXISTS templates(name TEXT PRIMARY KEY COLLATE NOCASE, fields TEXT); CREATE TABLE IF NOT EXISTS smart(collection INTEGER PRIMARY KEY REFERENCES collections ON DELETE CASCADE, criteria TEXT); CREATE TABLE IF NOT EXISTS stacks(asset INTEGER PRIMARY KEY REFERENCES assets ON DELETE CASCADE, stack INTEGER, position INTEGER); CREATE TABLE IF NOT EXISTS presets(category TEXT, name TEXT COLLATE NOCASE, config TEXT, PRIMARY KEY(category,name))")?
+    let state = Library { database: path.clone() }
+    let folders = db.query("SELECT id,path FROM folders WHERE id NOT IN (SELECT folder FROM hidden_folders) ORDER BY id")?
+    if folders.is_empty() {
+        state.needs_samples = db.query("SELECT id FROM folders LIMIT 1")?.is_empty()
+    }
+    for row in folders.rows {
+        let root = string(row.vals[1])
+        let name = std.path.file_name(root) ?? root.clone()
+        if name == "samples" { name = "Studio Samples" }
+        state.folders.push(Group { id: number(row.vals[0]), name, path: root })
+    }
+    let rows = db.query("SELECT id,folder,path,kind,tags,color,rating,favorite,size,date,width,height,coalesce(details.fields,'{}') FROM assets LEFT JOIN details ON details.asset=assets.id WHERE present=1 AND folder NOT IN (SELECT folder FROM hidden_folders) ORDER BY date DESC, path")?
+    for row in rows.rows {
+        let file = string(row.vals[2])
+        let tags = std.json.decode<Vec<str>>(string(row.vals[4])) ?? []
+        let name = std.path.file_name(file) ?? file.clone()
+        let kind = string(row.vals[3])
+        let keywords = std.text.join(tags, " ")
+        let search = std.text.lower("$file $kind $keywords")
+        state.assets.push(Asset {
+            id: number(row.vals[0]), folder: number(row.vals[1]), path: file, name,
+            kind, tags, search, details: std.json.decode<Map<str,str>>(string(row.vals[12])) ?? Map.new(), color: string(row.vals[5]), rating: number(row.vals[6]),
+            favorite: number(row.vals[7]) == 1, size: number(row.vals[8]), date: number(row.vals[9]),
+            width: number(row.vals[10]).to_u32(), height: number(row.vals[11]).to_u32()
+        })
+    }
+    load_collections(mut db, mut state)?
+    state
+}
+
+priv fn save(path: str, asset: Asset) -> bool needs { std.sys.Fs } {
+    let db = bsqlite.Database.open_rw(path) catch { _ => return false }
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("BEGIN") catch { _ => return false }
+    let params: Vec<bsqlite.OwnedVal> = [
+        .Int(asset.rating), bsqlite.OwnedVal.text(asset.color), .Int(if asset.favorite { 1 } else { 0 }),
+        bsqlite.OwnedVal.text(std.json.encode(asset.tags)), .Int(asset.id)
+    ]
+    let _ = db.exec_params("UPDATE assets SET rating=?,color=?,favorite=?,tags=? WHERE id=?", params.view_of()) catch { _ => return false }
+    let fields: Vec<bsqlite.OwnedVal> = [.Int(asset.id), bsqlite.OwnedVal.text(std.json.encode(asset.details))]
+    let _ = db.exec_params("INSERT OR REPLACE INTO details VALUES (?,?)", fields.view_of()) catch { _ => return false }
+    let _ = db.exec("COMMIT") catch { _ => return false }
+    true
+}
+
+priv fn asset_kind(path: str) -> str {
+    let extension = std.text.lower(std.path.extension(path) ?? "")
+    for ext in ["jpg","jpeg","png","gif","webp","tiff","tif","bmp","avif","heic","svg","ico"] {
+        if ext == extension { return "Image" }
+    }
+    for ext in ["psd","psb","ai","eps","xcf","kra"] { if ext == extension { return "Design" } }
+    for ext in ["mp4","mov","webm","m4v","mkv","avi"] { if ext == extension { return "Video" } }
+    for ext in ["mp3","m4a","wav","flac","ogg","aac"] { if ext == extension { return "Audio" } }
+    for ext in ["pdf","txt","md","csv","rtf","doc","docx","odt","pptx","xlsx"] { if ext == extension { return "Document" } }
+    for ext in ["dng","cr2","cr3","nef","arw","raf","orf","rw2"] { if ext == extension { return "Raw" } }
+    ""
+}
+
+priv fn index_folder(mut db: bsqlite.Database, root: str, folder: i64, nested: Vec<str>) needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError } {
+    let paths: Vec<str> = [root.clone()]
+    while !paths.is_empty() {
+        let base = paths.pop() ?? ""
+        for entry in std.sys.Fs.list(base)? {
+            if entry.hidden || entry.name.starts_with(".") { continue }
+            let path = std.path.join(base, entry.name)
+            if entry.kind == .Dir && !nested.contains(path) { paths.push(path); continue }
+            if entry.kind != .File { continue }
+            let kind = asset_kind(path)
+            if kind == "" { continue }
+            let stat = std.sys.Fs.lstat(path)?
+            if stat.kind != .File { continue }
+            let values: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(path), .Int(folder), .Int(stat.len.to_i64()), .Int(stat.modified.ns), bsqlite.OwnedVal.text(kind)]
+            let _ = db.exec_params("INSERT INTO assets(path,folder,size,date,kind,width,height,mode) VALUES (?,?,?,?,?,0,0,'') ON CONFLICT(path) DO UPDATE SET folder=excluded.folder,size=excluded.size,date=excluded.date,kind=excluded.kind,present=1", values.view_of())?
+        }
+    }
+}
+
+priv fn hide_folder(path: str, id: i64) -> bool needs { std.sys.Fs } {
+    let db = bsqlite.Database.open_rw(path) catch { _ => return false }
+    defer bsqlite.Database.close(move db)
+    let key: Vec<bsqlite.OwnedVal> = [.Int(id)]
+    let _ = db.exec_params("INSERT OR IGNORE INTO hidden_folders(folder) VALUES (?)", key.view_of()) catch { _ => return false }
+    true
+}
+
+priv fn scan(path: str, directory: str) -> bool needs { std.sys.Fs } {
+    let root = std.sys.Fs.resolve(directory) catch { _ => return false }
+    let db = bsqlite.Database.open_rw(path) catch { _ => return false }
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("BEGIN") catch { _ => return false }
+    let arg: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(root)]
+    let _ = db.exec_params("INSERT OR IGNORE INTO folders(path) VALUES (?)", arg.view_of()) catch { _ => return false }
+    let rows = db.query_params("SELECT id FROM folders WHERE path=?", arg.view_of()) catch { _ => return false }
+    if rows.is_empty() { return false }
+    let id = number(rows.rows[0].vals[0])
+    let key: Vec<bsqlite.OwnedVal> = [.Int(id)]
+    let _ = db.exec_params("DELETE FROM hidden_folders WHERE folder=?", key.view_of()) catch { _ => return false }
+    let _ = db.exec_params("UPDATE assets SET present=0 WHERE folder=?", key.view_of()) catch { _ => return false }
+    let other = db.query_params("SELECT path FROM folders WHERE id<>?", key.view_of()) catch { _ => return false }
+    let nested: Vec<str> = []
+    for row in other.rows { nested.push(string(row.vals[0])) }
+    index_folder(mut db, root, id, nested) catch { _ => return false }
+    let _ = db.exec("COMMIT") catch { _ => return false }
+    true
+}
+
+priv fn upload(mut sh: ui.Window, mut asset: Asset, limit: u32) needs { std.sys.Fs, ui.WindowHost } {
+    if asset.kind != "Image" { return }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(asset.path, 128 * 1024 * 1024) catch { _ => return }
+    let original = image.decode(bytes.view_of(), image.Caps { max_pixels: 64000000 }) catch { _ => return }
+    asset.width = original.w
+    asset.height = original.h
+    let largest = std.num.max(original.w, original.h)
+    if largest > limit {
+        let w = std.num.max(1u32, (original.w.to_u64()*limit.to_u64()/largest.to_u64()).to_u32())
+        let h = std.num.max(1u32, (original.h.to_u64()*limit.to_u64()/largest.to_u64()).to_u32())
+        original = image.resize(original, w, h) catch { _ => return }
+    }
+    asset.thumb = sh.upload_image(original.pixels.view_of(), original.w.to_u64(), original.h.to_u64())
+}
+
+priv fn thumbnails(mut sh: ui.Window, mut state: Library) needs { std.sys.Fs, ui.WindowHost } {
+    for a in mut state.assets {
+        if !a.thumb.is_none() { sh.release_image(a.thumb) }
+    }
+    for i in 0..std.num.min(64u64, state.visible.len()) {
+        upload(mut sh, mut state.assets[state.visible[i]], 640)
+    }
+}

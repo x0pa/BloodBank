@@ -1,0 +1,13 @@
+Package {
+    name: "bank"
+    entry: "bank.main"
+    ffi: Ffi { symbols: ["execve"] }
+    test_caps: [.Fs, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.desktop", allow_ffi: true }
+        Dep { name: "image" }
+        Dep { name: "xml" }
+        Dep { name: "bsqlite", caps: [.Fs, .Clock, .Stdio] }
+    ]
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "bankbuild"
+    entry: "bankbuild.main"
+    src: "build"
+}

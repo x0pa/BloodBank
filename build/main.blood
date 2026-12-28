@@ -1,0 +1,72 @@
+namespace bankbuild
+
+priv fn invoke(argv: Vec<str>, folder: str, environment: Option<std.sys.EnvMap>) -> u8 needs { std.sys.Process } fails { std.sys.IoError } {
+    let words: Vec<std.bytes.Bytes> = []
+    for value in argv { words.push(std.bytes.Bytes.from_vec(std.bytes.of_str(value))) }
+    let command = std.sys.RawCommand.new(move words)
+    command.in_dir(folder)
+    command.env = environment.clone()
+    let options = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false }
+    let result = std.sys.run_raw_inherit(command, options)?
+    if result is .Code { code } { return code }
+    1
+}
+
+priv fn clang(args: Vec<str>) -> u8 needs { std.sys.Host } fails { std.sys.IoError } {
+    let home = std.sys.Env.var("HOME").unwrap_or(".")
+    let prefix = std.sys.Env.var_non_empty("WGPU_NATIVE").unwrap_or(std.path.join(home, ".local/wgpu-native"))
+    let argv: Vec<str> = [
+        "clang", "-DUI_LINUX_HAS_WGPU=1", "-isystem", "$prefix/include",
+        "-isystem", "$prefix/usr/include", "-isystem", "$prefix/usr/include/harfbuzz",
+        "-isystem", "/usr/include/xcb", "-L$prefix/lib", "-Wl,-rpath,$prefix/lib"
+    ]
+    for arg in args { argv.push(arg.clone()) }
+    invoke(argv, "", .None)?
+}
+
+priv fn stage(root: str, cache: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    std.sys.Fs.make_dir_all("$cache/app")?
+    if !std.sys.Fs.exists("$cache/pkg/ui/package.blood")? {
+        let source = std.sys.Env.var_non_empty("BLOOD_SOURCE").unwrap_or("$root/../blood")
+        let args: Vec<str> = [
+            "git", "-C", source, "archive", "--output=$cache/packages.tar", "v0.0.25",
+            "pkg/ui", "pkg/image", "pkg/abi", "pkg/gpu", "pkg/motion", "pkg/color", "pkg/bsqlite", "pkg/verify", "pkg/xml"
+        ]
+        let _ = std.sys.Process.run(std.sys.argv_command(args))?
+        let _ = std.sys.Process.run(std.sys.argv_command(["tar", "-xf", "$cache/packages.tar", "-C", cache.clone()]))?
+        std.sys.Fs.remove("$cache/packages.tar")?
+    }
+    std.sys.Fs.write("$cache/workspace.blood", std.sys.Fs.read("$root/native/workspace.blood")?)?
+    for file in std.sys.Fs.list("$root/native/app")? {
+        if file.kind == .File && file.name.ends_with(".blood") {
+            let name = file.name
+            std.sys.Fs.write("$cache/app/$name", std.sys.Fs.read("$root/native/app/$name")?)?
+        }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
+    provide { std.sys.Host } {
+        let executable = std.sys.Process.self_path()?
+        let args = std.os.args()
+        if executable.ends_with("/wgpu-clang") { return clang(args)? }
+        let root = std.sys.Fs.resolve(".")?
+        let home = std.sys.Env.var("HOME").unwrap_or(".")
+        let cache = std.path.join(std.sys.Env.var_non_empty("XDG_CACHE_HOME").unwrap_or("$home/.cache"), "bloodbank/v0.0.25")
+        stage(root, cache)?
+        let env = std.sys.EnvMap.from(std.sys.Env.vars())?
+        if std.os.linux() {
+            let wrapper = "$cache/wgpu-clang"
+            let code = invoke(["blood", "build", "bankbuild.main", "-o", wrapper.clone()], "$root", .None)?
+            if code != 0 { return code }
+            env = env.set("BLOOD_CC", wrapper)?
+        }
+        let target = "$root/native/bloodbank-native"
+        let code = invoke(["blood", "build", "bank.main", "-o", target.clone()], cache, .Some(env))?
+        if code != 0 { return code }
+        if args.contains("--build-only") { return 0 }
+        let launch: Vec<str> = [target]
+        for arg in args { launch.push(arg.clone()) }
+        invoke(launch, root, .None)?
+    }
+}

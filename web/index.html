@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#050506" />
+    <meta
+      name="description"
+      content="Explore Blood Bank, a native digital asset manager built with Blood. Browse, review, tag and export your work on Linux."
+    />
+    <title>Blood Bank — A native digital asset manager built with Blood</title>
+    <link rel="icon" href="assets/bloodbank.png" />
+    <link
+      rel="preload"
+      href="assets/inter.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="icons.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a class="brand" href="#overview"
+          ><img src="assets/bloodbank.png" width="26" height="26" alt="" />Blood
+          Bank</a
+        >
+        <nav id="nav" aria-label="Main">
+          <a href="#overview">Overview</a>
+          <a href="#features">Features</a>
+          <a href="#screenshots">Screenshots</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+        <button class="pill small" data-start>
+          Get started <span class="arrow">↗</span>
+        </button>
+        <button
+          id="menu"
+          aria-label="Toggle navigation"
+          aria-expanded="false"
+          aria-controls="nav"
+        >
+          <span></span><span></span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="hero" id="overview">
+        <div class="ribbon" aria-hidden="true"></div>
+        <div class="intro">
+          <p class="eyebrow">Linux preview · Built with Blood</p>
+          <h1>Your creative <em>library.</em></h1>
+          <p class="lead">
+            Organize, review, and export your photos in one native<br
+              class="wide"
+            />
+            desktop app for photographers and studios.
+          </p>
+          <div class="actions">
+            <button class="pill" data-tour="0">
+              <span class="play" aria-hidden="true"></span>Take a tour
+            </button>
+            <a href="#features" class="text-link"
+              >Explore features <span class="arrow">↓</span></a
+            >
+          </div>
+        </div>
+        <button
+          class="mockup hero-screen"
+          data-tour="0"
+          aria-label="Enlarge the Blood Bank library and start the tour"
+        >
+          <img
+            src="assets/library.webp"
+            alt="Blood Bank's studio library with a grid of photographs, star ratings, color labels and an inspector"
+            width="2560"
+            height="1640"
+            fetchpriority="high"
+          />
+          <span class="expand" aria-hidden="true">⤢</span>
+        </button>
+      </section>
+
+      <section id="features" class="section">
+        <p class="eyebrow">Features</p>
+        <h2>From the first frame<br />to the final export.</h2>
+        <div class="features">
+          <article>
+            <span class="feature-icon" data-icon="camera"></span>
+            <h3>Bring in a shoot.</h3>
+            <p>
+              Import from a mounted camera, memory card, or folder. Rename files
+              as you copy them and choose a backup location.
+            </p>
+          </article>
+          <article>
+            <span class="feature-icon" data-icon="search"></span>
+            <h3>Find the right shot.</h3>
+            <p>
+              Search by keyword, rating, or metadata. Save your rules as a smart
+              collection that updates as your library changes.
+            </p>
+          </article>
+          <article>
+            <span class="feature-icon" data-icon="images"></span>
+            <h3>Compare the details.</h3>
+            <p>
+              Compare up to four images side by side. Mark your picks with stars
+              and color labels, then group related frames into stacks.
+            </p>
+          </article>
+          <article>
+            <span class="feature-icon" data-icon="tag"></span>
+            <h3>Keep credit attached.</h3>
+            <p>
+              Edit captions, creator credits, and copyright details. Import XMP
+              sidecars or write new ones alongside your photos.
+            </p>
+          </article>
+          <article>
+            <span class="feature-icon" data-icon="workflow"></span>
+            <h3>Export a whole batch.</h3>
+            <p>
+              Choose a size limit and naming pattern. Export copies of your
+              selected images as JPEG, PNG, or WebP.
+            </p>
+          </article>
+          <article>
+            <span class="feature-icon" data-icon="printer"></span>
+            <h3>Share a contact sheet.</h3>
+            <p>
+              Make a printable A4 PDF with up to twelve images per page. Each
+              frame includes its filename for easy reference.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section id="screenshots" class="section">
+        <p class="eyebrow">Screenshots</p>
+        <h2>Inside Blood Bank.</h2>
+        <div class="tabs" role="group" aria-label="Choose a screenshot">
+          <button aria-pressed="true">Library</button>
+          <button aria-pressed="false">Review</button>
+          <button aria-pressed="false">Metadata</button>
+          <button aria-pressed="false">Export</button>
+          <button aria-pressed="false">Contact sheets</button>
+        </div>
+        <button
+          class="mockup"
+          id="gallery"
+          data-tour="0"
+          aria-label="Open screenshot in full size"
+        >
+          <img
+            id="galleryImage"
+            src="assets/library.webp"
+            alt="Library view"
+            width="2560"
+            height="1640"
+            loading="lazy"
+          />
+          <span class="expand" aria-hidden="true">⤢</span>
+        </button>
+        <p id="galleryNote" aria-live="polite"></p>
+      </section>
+
+      <section id="faq" class="section">
+        <p class="eyebrow">FAQ</p>
+        <h2>Good to know.</h2>
+        <div class="questions">
+          <details>
+            <summary>What platforms does Blood Bank support?</summary>
+            <p>
+              The native preview runs on Linux. Blood’s desktop toolkit also
+              supports macOS, and the Mac build still needs testing on Apple
+              hardware.
+            </p>
+          </details>
+          <details>
+            <summary>Where does my library live?</summary>
+            <p>
+              Blood Bank indexes folders on your computer. Ratings, keywords,
+              and collections stay in a local SQLite catalog. You can also write
+              ratings, keywords, and credits to a new XMP sidecar.
+            </p>
+          </details>
+          <details>
+            <summary>Which formats can I export?</summary>
+            <p>
+              Export JPEG, PNG, or WebP copies. Set a maximum width and height
+              to resize the whole batch while preserving each image’s
+              proportions.
+            </p>
+          </details>
+          <details>
+            <summary>Can I import and edit camera RAW files?</summary>
+            <p>
+              You can import supported RAW files, including DNG, CR2, NEF, and
+              ARW. Use a separate RAW editor for developing photos and adjusting
+              exposure or color.
+            </p>
+          </details>
+          <details>
+            <summary>What powers the native app?</summary>
+            <p>
+              The app uses Blood for its desktop interface, SQLite catalog, and
+              image processing. Blood’s UI toolkit draws the window using Vulkan
+              on Linux. The landing page also runs on a Blood HTTP server.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section class="end">
+        <img src="assets/bloodbank.png" width="64" height="64" alt="" />
+        <h2>Blood Bank</h2>
+        <button class="pill" data-start>
+          Get started <span class="arrow">↗</span>
+        </button>
+      </section>
+    </main>
+    <footer>
+      <a href="#overview" class="brand"
+        ><img src="assets/bloodbank.png" width="22" height="22" alt="" />Blood
+        Bank</a
+      ><a href="#overview">Back to top ↑</a>
+    </footer>
+
+    <dialog id="tour" aria-label="Blood Bank screenshot tour">
+      <div class="tour-bar">
+        <h3 id="tourTitle"></h3>
+        <button class="close" aria-label="Close tour">×</button>
+      </div>
+      <div class="tour-view">
+        <img id="tourImage" width="2560" height="1640" alt="" />
+      </div>
+      <div class="tour-footer">
+        <button id="prev" aria-label="Previous screenshot">←</button>
+        <p id="tourNote" aria-live="polite"></p>
+        <button id="next" aria-label="Next screenshot">→</button>
+      </div>
+    </dialog>
+    <dialog id="setup" aria-labelledby="setupTitle">
+      <button class="close" aria-label="Close setup instructions">×</button>
+      <img src="assets/bloodbank.png" width="42" height="42" alt="" />
+      <h3 id="setupTitle">Run the native Linux preview</h3>
+      <p>
+        In the source project, open a terminal in
+        <strong>BloodBank/native</strong> and run
+      </p>
+      <code>./launch.sh</code>
+      <p>
+        The build requires Blood 0.0.25, the Blood source checkout, Clang 19 or
+        later, Vulkan, wgpu-native v29, and Linux desktop development libraries.
+      </p>
+      <p>
+        Choose <strong>Add folder</strong> and enter a folder path to build your
+        library. Use <strong>Import</strong> for a mounted card or camera.
+      </p>
+    </dialog>
+  </body>
+</html>

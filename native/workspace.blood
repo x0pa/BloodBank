@@ -1,0 +1,3 @@
+Workspace {
+    members: ["app", "pkg/ui", "pkg/ui/desktop", "pkg/ui/app", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens", "pkg/image", "pkg/bsqlite", "pkg/abi", "pkg/gpu", "pkg/color", "pkg/motion", "pkg/verify", "pkg/xml"]
+}

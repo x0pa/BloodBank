@@ -1,0 +1,56 @@
+namespace bank
+
+priv const COLORS: [str; 6] = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"]
+priv const RGB: [[u8; 3]; 6] = [
+    [245, 58, 75], [255, 157, 85], [242, 203, 87],
+    [102, 195, 154], [107, 159, 233], [176, 138, 231]
+]
+
+priv struct Palette {
+    priv logo: ui.ImageId = ui.ImageId.none()
+    priv drops: Vec<ui.ImageId> = []
+}
+
+priv fn palette(mut sh: ui.Window, icon: str) -> Palette needs { std.sys.Fs, ui.WindowHost } {
+    let result = Palette {}
+    let logo = decode_asset(icon) catch { _ => return result }
+    result.logo = sh.upload_image(logo.pixels.view_of(), logo.w.to_u64(), logo.h.to_u64())
+    let drop = fit(logo, 64, 64) catch { _ => return result }
+    for rgb in RGB {
+        for i in 0..drop.pixels.len()/4 {
+            for c in 0..3u64 { drop.pixels[4*i+c] = rgb[c] }
+        }
+        result.drops.push(sh.upload_image(drop.pixels.view_of(), drop.w.to_u64(), drop.h.to_u64()))
+    }
+    result
+}
+
+priv fn colors(s: Library, mut v: ui.View<Message>, selected: str, filtering: bool) {
+    v.row("colors", ui.Box { align: .Center, gap: 3.0 }) { mut v =>
+        for i in 0..COLORS.len() {
+            let name = COLORS[i]
+            let chosen = selected == name
+            let style = v.style(ui.Style {
+                radius: 14.0, border_w: if chosen { 1.5 } else { 0.0 },
+                border: .Some(shade(242)), hover_bg: .Some(shade(61))
+            })
+            v.col(name, ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style }) { mut v =>
+                v.on_click(if filtering { .FilterColor(name.clone()) } else { .Color(name.clone()) })
+                v.describe_click_label(if filtering { "Filter by $name" } else { "Set label to $name" })
+                if i < s.palette.drops.len() {
+                    v.image("drop", ui.Size { w: 20.0, h: 20.0 }, s.palette.drops[i])
+                } else {
+                    label(mut v, "label", name[0..1], 14.0, ui.Color.srgb(RGB[i][0], RGB[i][1], RGB[i][2], 1.0))
+                }
+            }
+        }
+    }
+}
+
+priv fn color_mark(s: Library, mut v: ui.View<Message>, name: str) {
+    for i in 0..COLORS.len() {
+        if name == COLORS[i] && i < s.palette.drops.len() {
+            v.image("mark", ui.Size { w: 13.0, h: 13.0 }, s.palette.drops[i])
+        }
+    }
+}

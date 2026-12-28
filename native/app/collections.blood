@@ -1,0 +1,167 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Rule {
+    priv field: str
+    priv op: str
+    priv value: str
+}
+
+@derive(std.Json)
+priv struct Criteria {
+    priv any: bool = false
+    priv rules: Vec<Rule> = []
+}
+
+priv struct Collection {
+    priv id: i64
+    priv name: str
+    priv criteria: Criteria = Criteria {}
+}
+
+priv fn field_value(a: Asset, key: str) -> str {
+    if key == "name" { return a.name.clone() }
+    if key == "path" { return a.path.clone() }
+    if key == "extension" { return std.path.extension(a.name) ?? "" }
+    if key == "kind" { return a.kind.clone() }
+    if key == "tags" { return std.text.join(a.tags, " ") }
+    if key == "color" { return a.color.clone() }
+    if key == "favorite" { return if a.favorite { "yes" } else { "no" } }
+    if key == "rating" { return "${a.rating}" }
+    if key == "date" { return std.time.format_date(std.time.utc(std.time.Timestamp { ns: a.date }).date) }
+    if key == "width" { return "${a.width}" }
+    if key == "height" { return "${a.height}" }
+    if key == "size" { return "${a.size}" }
+    a.details.get(key) ?? ""
+}
+
+priv fn matches(a: Asset, rule: Rule) -> bool {
+    let text = std.text.lower(field_value(a, rule.field))
+    let value = std.text.lower(rule.value)
+    if rule.op == "contains" { return text.contains(value) }
+    if rule.op == "excludes" { return !text.contains(value) }
+    if rule.op == "starts" { return text.starts_with(value) }
+    if rule.op == "equals" { return text == value }
+    if rule.op == "before" { return text.cmp(value) == .Less }
+    if rule.op == "after" { return text.cmp(value) == .Greater }
+    let number = std.num.parse_u64(value) ?? std.u64.MAX
+    let actual = std.num.parse_u64(text) ?? 0
+    if rule.op == "min" { return actual >= number }
+    if rule.op == "max" { return actual <= number }
+    false
+}
+
+priv fn satisfies(asset: Asset, criteria: Criteria) -> bool {
+    for rule in criteria.rules {
+        if matches(asset, rule) == criteria.any { return criteria.any }
+    }
+    !criteria.any || criteria.rules.is_empty()
+}
+
+priv fn filter_group(s: Library, a: Asset) -> bool {
+    if s.collection == 0 { return true }
+    for group in s.collections {
+        if group.id != s.collection { continue }
+        if group.criteria.rules.is_empty() { return a.groups.contains(group.id) }
+        return satisfies(a, group.criteria)
+    }
+    false
+}
+
+priv fn load_collections(mut db: bsqlite.Database, mut s: Library) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let groups = db.query("SELECT id,name,coalesce(criteria,'{}') FROM collections LEFT JOIN smart ON smart.collection=collections.id ORDER BY name")?
+    for row in groups.rows {
+        let criteria = std.json.decode<Criteria>(string(row.vals[2])) ?? Criteria {}
+        s.collections.push(Collection { id: number(row.vals[0]), name: string(row.vals[1]), criteria })
+    }
+    let members = db.query("SELECT asset,collection FROM members")?
+    let index: Map<i64,u64> = Map.new()
+    for i in 0..s.assets.len() { index.insert(s.assets[i].id, i) }
+    for row in members.rows {
+        if index.lookup(number(row.vals[0])) is .Some(i) { s.assets[i].groups.push(number(row.vals[1])) }
+    }
+    let stacks = db.query("SELECT asset,stack,position FROM stacks ORDER BY position")?
+    for row in stacks.rows {
+        if index.lookup(number(row.vals[0])) is .Some(i) {
+            s.assets[i].stack = number(row.vals[1])
+            s.assets[i].position = number(row.vals[2])
+        }
+    }
+}
+
+priv fn add_collection(s: Library, smart: bool) -> bool needs { std.sys.Fs } {
+    let name = s.group_name.trim()
+    if name == "" || (smart && s.criteria.rules.is_empty()) { return false }
+    let db = bsqlite.Database.open_rw(s.database) catch { _ => return false }
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("BEGIN") catch { _ => return false }
+    let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(name)]
+    let _ = db.exec_params("INSERT INTO collections(name) VALUES (?)", params.view_of()) catch { _ => return false }
+    let row = db.query_params("SELECT id FROM collections WHERE name=?", params.view_of()) catch { _ => return false }
+    let id = number(row.rows[0].vals[0])
+    if smart {
+        let values: Vec<bsqlite.OwnedVal> = [.Int(id), bsqlite.OwnedVal.text(std.json.encode(s.criteria))]
+        let _ = db.exec_params("INSERT INTO smart VALUES (?,?)", values.view_of()) catch { _ => return false }
+    } else {
+        for index in s.batch {
+            let pair: Vec<bsqlite.OwnedVal> = [.Int(s.assets[index].id), .Int(id)]
+            let _ = db.exec_params("INSERT INTO members VALUES (?,?)", pair.view_of()) catch { _ => return false }
+        }
+    }
+    let _ = db.exec("COMMIT") catch { _ => return false }
+    true
+}
+
+priv fn stack_files(s: Library, remove: bool) -> bool needs { std.sys.Fs } {
+    let db = bsqlite.Database.open_rw(s.database) catch { _ => return false }
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("BEGIN") catch { _ => return false }
+    if remove {
+        let values: Vec<bsqlite.OwnedVal> = [.Int(s.assets[s.selected].stack)]
+        let _ = db.exec_params("DELETE FROM stacks WHERE stack=?", values.view_of()) catch { _ => return false }
+    } else {
+        if s.batch.len() < 2 { return false }
+        let rows = db.query("SELECT coalesce(max(stack),0)+1 FROM stacks") catch { _ => return false }
+        let id = number(rows.rows[0].vals[0])
+        for i in 0..s.batch.len() {
+            let values: Vec<bsqlite.OwnedVal> = [.Int(s.assets[s.batch[i]].id), .Int(id), .Int(i.to_i64())]
+            let _ = db.exec_params("INSERT OR REPLACE INTO stacks VALUES (?,?,?)", values.view_of()) catch { _ => return false }
+        }
+    }
+    let _ = db.exec("COMMIT") catch { _ => return false }
+    true
+}
+
+priv const SEARCH_FIELDS: [str; 13] = ["name","tags","rating","kind","creator","caption","color","date","extension","width","height","size","path"]
+priv const SEARCH_OPS: [str; 8] = ["contains","equals","starts","excludes","min","max","before","after"]
+
+priv fn next_choice(current: str, choices: [str]) -> str {
+    for i in 0..choices.len { if choices[i] == current { return choices[(i+1)%choices.len].clone() } }
+    choices[0].clone()
+}
+
+priv fn grouping(s: Library, mut v: ui.View<Message>) {
+    v.scroll("grouping", ui.Box { gap: 14.0, h: .Fill, max_w: 750.0, pad: ui.Insets.all(28.0) }) { mut v =>
+        label(mut v, "title", "Search and collections", 22.0, shade(235))
+        v.row("rules", ui.Box { gap: 8.0 }) { mut v =>
+            action(mut v, "rule", "Add rule", false, .AddRule)
+            action(mut v, "any", if s.criteria.any { "Match any" } else { "Match all" }, true, .MatchAny)
+        }
+        for i in 0..s.criteria.rules.len() {
+            let rule = s.criteria.rules[i]
+            v.row("rule$i", ui.Box { gap: 8.0 }) { mut v =>
+                action(mut v, "field", rule.field, false, .RuleField(i))
+                action(mut v, "op", rule.op, false, .RuleOp(i))
+                v.field("value", "Value", rule.value, ui.FieldSpec {}, { move text => .RuleText(i, move text) })
+                action(mut v, "remove", "×", false, .RemoveRule(i))
+            }
+        }
+        input(mut v, "name", "Collection name", s.group_name, { move name => .GroupName(move name) })
+        v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+            action(mut v, "save", "Save smart collection", false, .CreateGroup(2))
+            if !s.batch.is_empty() { action(mut v, "plain", "Save selected as collection", false, .CreateGroup(1)) }
+        }
+        label(mut v, "status", s.status, 14.0, shade(200))
+        action(mut v, "done", "Show results", true, .Cancel)
+    }
+}
