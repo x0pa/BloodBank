@@ -1,21 +1,21 @@
 <div align="center">
-  <img src="bloodbank.png" width="88" height="88" alt="Blood Bank icon" />
-  <h1>Blood Bank</h1>
+  <img src="bloodbank.png" width="88" height="88" alt="BloodRoom icon" />
+  <h1>BloodRoom</h1>
   <p>A native digital asset manager built in <a href="https://github.com/anomalyco/blood">Blood</a>, with a WebAssembly browser preview.</p>
 
   <p>
-    <a href="https://github.com/x0pa/BloodBank/actions"><img src="https://img.shields.io/github/actions/workflow/status/x0pa/BloodBank/preview.yml?branch=main&label=build&style=flat-square" alt="Build Status" /></a>
-    <a href="https://github.com/x0pa/BloodBank/releases"><img src="https://img.shields.io/github/v/release/x0pa/BloodBank?style=flat-square" alt="Release" /></a>
+    <a href="https://github.com/x0pa/BloodRoom/actions"><img src="https://img.shields.io/github/actions/workflow/status/x0pa/BloodRoom/preview.yml?branch=main&label=build&style=flat-square" alt="Build Status" /></a>
+    <a href="https://github.com/x0pa/BloodRoom/releases"><img src="https://img.shields.io/github/v/release/x0pa/BloodRoom?style=flat-square" alt="Release" /></a>
     <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.25"><img src="https://img.shields.io/badge/Blood-v0.0.25-d52840?style=flat-square" alt="Blood v0.0.25" /></a>
     <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20(exp.)%20%7C%20WASM-252528?style=flat-square" alt="Platforms" />
     <img src="https://img.shields.io/badge/storage-SQLite%20%2B%20XMP-3c3c40?style=flat-square" alt="Storage" />
   </p>
 
   <p>
-    <a href="https://x0pa.github.io/BloodBank/">Website</a> ·
-    <a href="https://x0pa.github.io/BloodBank/webapp/index.html">Try in browser</a> ·
-    <a href="https://github.com/x0pa/BloodBank/releases">Releases</a> ·
-    <a href="https://github.com/x0pa/BloodBank/actions">Builds</a> ·
+    <a href="https://x0pa.github.io/BloodRoom/">Website</a> ·
+    <a href="https://x0pa.github.io/BloodRoom/webapp/index.html">Try in browser</a> ·
+    <a href="https://github.com/x0pa/BloodRoom/releases">Releases</a> ·
+    <a href="https://github.com/x0pa/BloodRoom/actions">Builds</a> ·
     <a href="#build-from-source">Build from source</a> ·
     <a href="#project-layout">Project layout</a>
   </p>
@@ -38,20 +38,20 @@ Browse folders, compare images side by side, rate and color-label assets, organi
 
 | Path | Description |
 |---|---|
-| `native/app/` | Native Blood Bank desktop application and unit/UI tests |
+| `native/app/` | Native BloodRoom desktop application and unit/UI tests |
 | `build/` | Blood build driver (`blood run`) that stages and compiles the native app |
 | `browser/` | Blood core compiled to WebAssembly (`bank.wasm`) for the web app |
 | `webapp/` | Interactive browser web app (`index.html`, `host.js`, `demo.css`, `bank.wasm`, samples) |
-| `web/` | Blood Bank website (`index.html`, `style.css`, `app.js`, `assets/`, `server/`) |
+| `web/` | BloodRoom website (`index.html`, `style.css`, `app.js`, `assets/`, `server/`) |
 | `samples/` | Bundled Studio Samples photography set |
 | `packaging/` | macOS app bundle metadata (`Info.plist`) |
 
 ## Run a preview
 
-- **Linux x86-64** — download `BloodBank-linux-x86_64.tar.gz` from [Releases](https://github.com/x0pa/BloodBank/releases), extract, and run `BloodBank/native/bloodbank-native`. Keep `lib`, `samples`, and `native` together. Requires a Vulkan driver, Wayland or X11, XKB, XCB/RandR, FreeType, HarfBuzz, Fontconfig, Zenity, and GIO.
-- **macOS 15+ on Apple Silicon** — download `BloodBank-macos-arm64.zip` from [Releases](https://github.com/x0pa/BloodBank/releases), unzip, and open **Blood Bank**. The preview uses an ad hoc signature; public distribution requires Developer ID signing and notarization.
+- **Linux x86-64** — download `BloodRoom-linux-x86_64.tar.gz` from [Releases](https://github.com/x0pa/BloodRoom/releases), extract, and run `BloodBank/native/bloodbank-native`. Keep `lib`, `samples`, and `native` together. Requires a Vulkan driver, Wayland or X11, XKB, XCB/RandR, FreeType, HarfBuzz, Fontconfig, Zenity, and GIO.
+- **macOS 15+ on Apple Silicon** — download `BloodRoom-macos-arm64.zip` from [Releases](https://github.com/x0pa/BloodRoom/releases), unzip, and open **BloodRoom**. The preview uses an ad hoc signature; public distribution requires Developer ID signing and notarization.
 - **Windows x86-64 (experimental)** — wired up in CI via Blood v0.0.25's Windows toolchain; not yet published in Releases until the `pkg/ui` Windows build passes.
-- **Web app (`webapp/`)** — try it live at [x0pa.github.io/BloodBank/webapp/](https://x0pa.github.io/BloodBank/webapp/index.html) or download `BloodBank-web.zip` and serve it over HTTP. No desktop library is uploaded.
+- **Web app (`webapp/`)** — try it live at [x0pa.github.io/BloodRoom/webapp/](https://x0pa.github.io/BloodRoom/webapp/index.html) or download `BloodRoom-web.zip` and serve it over HTTP. No desktop library is uploaded.
 
 ## Build from source
 

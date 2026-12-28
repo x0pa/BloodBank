@@ -273,7 +273,7 @@ priv fn draw_content(s: Library, mut v: ui.View<Message>, w: f32, h: f32) {
             v.row("header", ui.Box { align: .Center, gap: 16.0, pad: ui.Insets.all(16.0), style: v.style(ui.Style { bg: .Some(shade(34)) }) }) { mut v =>
                 if std.os.macos() { v.rect("titlebar", ui.Box { w: .Fixed { pt: 56.0 } }) }
                 if !s.palette.logo.is_none() { v.image("logo", ui.Size { w: 30.0, h: 30.0 }, s.palette.logo) }
-                label(mut v, "brand", "Blood Bank", 23.0, shade(248))
+                label(mut v, "brand", "BloodRoom", 23.0, shade(248))
                 input(mut v, "search", "Search assets", s.query, { move t => .Search(move t) })
                 if !s.visible.is_empty() { action(mut v, "output", "Output", false, .Output) }
                 action(mut v, "import", "Import", false, .Import)
