@@ -65,10 +65,10 @@ jobs:
           mkdir -p releases
           cd browser
           blood test
-          blood build bankdemo --cdylib --target wasm32-unknown-unknown -o ../web/demo/bank.wasm
+          blood build bankdemo --cdylib --target wasm32-unknown-unknown -o ../webapp/bank.wasm
           cd ..
-          cp -R samples web/demo/
-          zip -q -r releases/BloodBank-web.zip web/index.html web/*.css web/*.js web/assets web/demo
+          cp -R samples webapp/
+          zip -q -r releases/BloodBank-web.zip web/index.html web/*.css web/*.js web/assets webapp
       - name: Make Linux archive
         if: runner.os == 'Linux'
         run: |

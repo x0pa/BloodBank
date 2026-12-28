@@ -4,23 +4,23 @@ priv const FILES: [str; 33] = [
     "index.html", "style.css", "app.js", "icons.js", "assets/bloodbank.png", "assets/inter.woff2",
     "assets/ribbon.webp", "assets/library.webp", "assets/review.webp", "assets/metadata.webp",
     "assets/workflow.webp", "assets/sheet.webp",
-    "demo/samples/Alpine Glow.jpg",
-    "demo/samples/Amber No. 04.png",
-    "demo/samples/Citrus Study.png",
-    "demo/samples/Concrete Curve.png",
-    "demo/samples/Dune Walker.jpg",
-    "demo/samples/Earthenware.jpg",
-    "demo/samples/Evergreen Mist.jpg",
-    "demo/samples/In Motion.jpg",
-    "demo/samples/Pacific Tide.jpg",
-    "demo/samples/Poolside.jpg",
-    "demo/samples/Rangefinder.png",
-    "demo/samples/Riviera.jpg",
-    "demo/samples/Sienna Portrait.jpg",
-    "demo/samples/Skyline.png",
-    "demo/samples/Sunset Drive.jpg",
-    "demo/samples/Tropical Light.jpg",
-    "demo/index.html", "demo/demo.css", "demo/host.js", "demo/bank.wasm", "demo/samples.json",
+    "webapp/samples/Alpine Glow.jpg",
+    "webapp/samples/Amber No. 04.png",
+    "webapp/samples/Citrus Study.png",
+    "webapp/samples/Concrete Curve.png",
+    "webapp/samples/Dune Walker.jpg",
+    "webapp/samples/Earthenware.jpg",
+    "webapp/samples/Evergreen Mist.jpg",
+    "webapp/samples/In Motion.jpg",
+    "webapp/samples/Pacific Tide.jpg",
+    "webapp/samples/Poolside.jpg",
+    "webapp/samples/Rangefinder.png",
+    "webapp/samples/Riviera.jpg",
+    "webapp/samples/Sienna Portrait.jpg",
+    "webapp/samples/Skyline.png",
+    "webapp/samples/Sunset Drive.jpg",
+    "webapp/samples/Tropical Light.jpg",
+    "webapp/index.html", "webapp/demo.css", "webapp/host.js", "webapp/bank.wasm", "webapp/samples.json",
 ]
 
 priv fn mime(name: str) -> str {
@@ -46,7 +46,8 @@ priv layer Landing: http.App needs { std.sys.Fs } {
     fn handle(mut request: http.Request) -> http.Response {
         if http.unmatched_response(request) is .Some(response) { return response }
         let name = if request.route_id == 0 { "index.html" } else { FILES[request.route_id.to_u64()-1].clone() }
-        let data = std.sys.Fs.read_regular_bounded_nofollow("../$name", 4000000) catch { _ => return http.Response.text(404, "Not found") }
+        let path = if name.starts_with("webapp/") { "../../$name" } else { "../$name" }
+        let data = std.sys.Fs.read_regular_bounded_nofollow(path, 4000000) catch { _ => return http.Response.text(404, "Not found") }
         http.Response.bytes(200, data.into_vec()).with_header("Content-Type", mime(name))
     }
 }

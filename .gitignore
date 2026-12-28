@@ -1,7 +1,7 @@
 .blood/
 /native/bloodbank-native
 /releases/
-/web/demo/bank.wasm
-/web/demo/samples/
-/web/demo/.blood/
+/webapp/bank.wasm
+/webapp/samples/
+/webapp/.blood/
 .DS_Store
