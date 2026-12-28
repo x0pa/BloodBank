@@ -21,7 +21,7 @@
 #library small { display: block; margin-top: 6px; color: #ffb259; min-height: 1.2em; }
 .demo dialog { border: 0; padding: 0; color: white; background: #0a0a0b; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border-radius: 0; }
 .demo dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
-.demo .bar { padding: 14px; justify-content: space-between; background: #1b1b1e; }
+.demo .bar { height: auto; width: 100%; padding: 14px; justify-content: space-between; background: #1b1b1e; }
 #photo { width: 100%; height: 100%; object-fit: contain; }
 #edits { gap: 5px; justify-content: center; }
 #edits button[aria-pressed="true"] { background: #8b2434; color: #fff; }

@@ -51,7 +51,7 @@
       <section class="hero" id="overview">
         <div class="ribbon" aria-hidden="true"></div>
         <div class="intro">
-          <p class="eyebrow">Linux preview · Built with Blood</p>
+          <p class="eyebrow">Desktop and browser previews · Built with Blood</p>
           <h1>Your creative <em>library.</em></h1>
           <p class="lead">
             Organize, review, and export your photos in one native<br
@@ -63,8 +63,8 @@
             <button class="pill" data-tour="0">
               <span class="play" aria-hidden="true"></span>Take a tour
             </button>
-            <a href="#features" class="text-link"
-              >Explore features <span class="arrow">↓</span></a
+            <a href="demo/index.html" class="text-link"
+              >Try in browser <span class="arrow">↗</span></a
             >
           </div>
         </div>
@@ -175,9 +175,9 @@
           <details>
             <summary>What platforms does Blood Bank support?</summary>
             <p>
-              The native preview runs on Linux. Blood’s desktop toolkit also
-              supports macOS, and the Mac build still needs testing on Apple
-              hardware.
+              The desktop previews target Linux x86-64 and Apple Silicon Macs.
+              The browser demo lets you rate and label Studio Samples without
+              installing the desktop app.
             </p>
           </details>
           <details>
@@ -246,20 +246,11 @@
     <dialog id="setup" aria-labelledby="setupTitle">
       <button class="close" aria-label="Close setup instructions">×</button>
       <img src="assets/bloodbank.png" width="42" height="42" alt="" />
-      <h3 id="setupTitle">Run the native Linux preview</h3>
-      <p>
-        In the source project, open a terminal in
-        <strong>BloodBank/native</strong> and run
-      </p>
-      <code>./launch.sh</code>
-      <p>
-        The build requires Blood 0.0.25, the Blood source checkout, Clang 19 or
-        later, Vulkan, wgpu-native v29, and Linux desktop development libraries.
-      </p>
-      <p>
-        Choose <strong>Add folder</strong> and enter a folder path to build your
-        library. Use <strong>Import</strong> for a mounted card or camera.
-      </p>
+      <h3 id="setupTitle">Get Blood Bank</h3>
+      <p><a href="demo/index.html" class="pill">Try in browser ↗</a></p>
+      <p>Explore Studio Samples in your browser, or use the desktop app to add your own folders.</p>
+      <p><a href="https://github.com/x0pa/BloodBank/releases" class="text-link">Desktop releases ↗</a></p>
+      <p>Private preview for Linux x86-64 and Apple Silicon Macs. Sign in with an authorized GitHub account to view the downloads.</p>
     </dialog>
   </body>
 </html>

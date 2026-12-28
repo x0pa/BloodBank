@@ -1,12 +1,32 @@
 namespace site
 
-priv const FILES: [str; 12] = [
+priv const FILES: [str; 33] = [
     "index.html", "style.css", "app.js", "icons.js", "assets/bloodbank.png", "assets/inter.woff2",
     "assets/ribbon.webp", "assets/library.webp", "assets/review.webp", "assets/metadata.webp",
-    "assets/workflow.webp", "assets/sheet.webp"
+    "assets/workflow.webp", "assets/sheet.webp",
+    "demo/samples/Alpine Glow.jpg",
+    "demo/samples/Amber No. 04.png",
+    "demo/samples/Citrus Study.png",
+    "demo/samples/Concrete Curve.png",
+    "demo/samples/Dune Walker.jpg",
+    "demo/samples/Earthenware.jpg",
+    "demo/samples/Evergreen Mist.jpg",
+    "demo/samples/In Motion.jpg",
+    "demo/samples/Pacific Tide.jpg",
+    "demo/samples/Poolside.jpg",
+    "demo/samples/Rangefinder.png",
+    "demo/samples/Riviera.jpg",
+    "demo/samples/Sienna Portrait.jpg",
+    "demo/samples/Skyline.png",
+    "demo/samples/Sunset Drive.jpg",
+    "demo/samples/Tropical Light.jpg",
+    "demo/index.html", "demo/demo.css", "demo/host.js", "demo/bank.wasm", "demo/samples.json",
 ]
 
 priv fn mime(name: str) -> str {
+    if name.ends_with(".wasm") { return "application/wasm" }
+    if name.ends_with(".json") { return "application/json" }
+    if name.ends_with(".jpg") { return "image/jpeg" }
     if name.ends_with(".webp") { return "image/webp" }
     if name.ends_with(".png") { return "image/png" }
     if name.ends_with(".woff2") { return "font/woff2" }
@@ -19,7 +39,8 @@ priv layer Landing: http.App needs { std.sys.Fs } {
     fn routes(mut builder: http.RouterBuilder) fails { http.RouteConflict } {
         builder.add(.Get, "/", 0)?
         for i in 0..FILES.len() {
-            builder.add(.Get, "/${FILES[i]}", (i+1).to_u32())?
+            let route = FILES[i].replace(" ", "%20")
+            builder.add(.Get, "/$route", (i+1).to_u32())?
         }
     }
     fn handle(mut request: http.Request) -> http.Response {
