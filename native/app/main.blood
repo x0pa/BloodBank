@@ -3,12 +3,18 @@ namespace bank
 priv enum Message {
     Import, Review, Grouping, GroupName(str), Collection(i64), CreateGroup(i64), Expand, AddRule, RuleField(u64), RuleOp(u64), RuleText(u64,str), RemoveRule(u64), MatchAny, Quit, Search(str), Folder(i64), Favorite, Stars(i64), Color(str), FilterColor(str), Kind, Pick(u64),
     Tag(str), AddTag, RemoveTag(str), TogglePreview, Open(u64), Next, Previous, ExtendLeft(u64), ExtendRight(u64),
-    Order, AddFolder, Directory(str), FolderMenu(i64), RemoveFolder(i64), Refresh, Cancel,
-    ImageMenu(u64), Trash, ShowFile(bool), Panels, Shortcuts, SelectAll, Deselect, Invert,
+    Order, AddFolder, Directory(str), ContextMenu(Popup), RemoveFolder(i64), Refresh, Cancel,
+    Trash, ShowFile(bool), Panels, Shortcuts, SelectAll, Deselect, Invert,
     Jump(bool), MoveRow(bool, u64, bool), Resize(i64), ExactStars(i64), ClearFilters, Rename, ToggleStar,
     Zoom(i64), Slideshow, Advance(u64), Pause,
     ToggleAsset(u64), ReviewPage(bool),
     Metadata, Field(u64, str), Save, Xmp(bool), Batch(u64), Output, Mode(Operation), Destination(str), Backup(str), Pattern(str), Format(str), Width(str), Height(str), Quality(str), Run
+}
+priv enum MenuTarget { Folder(i64), Image(u64) }
+priv struct Popup {
+    priv target: MenuTarget
+    priv x: f32
+    priv y: f32
 }
 priv struct Library {
     priv database: str
@@ -17,8 +23,7 @@ priv struct Library {
     priv assets: Vec<Asset> = []
     priv folders: Vec<Group> = []
     priv needs_samples: bool = false
-    priv folder_menu: i64 = 0
-    priv image_menu: bool = false
+    priv menu: Option<Popup> = .None
     priv trashing: Vec<u64> = []
     priv show_file: i64 = 0
     priv panels: bool = true
@@ -136,7 +141,7 @@ priv fn navigate(mut s: Library, forward: bool, cols: u64, stride: u64, extend: 
     }
     if cols == 0 { return }
     let row = next / cols
-    let grid = ui.key("root").child("workspace").child("gallery").child("grid")
+    let grid = root_id().child("workspace").child("gallery").child("grid")
     cmds.focus(grid.child("r$row").child("asset${s.selected}"))
 }
 
@@ -166,13 +171,12 @@ priv fn choose_folder(mut s: Library) needs { std.sys.Process, ui.desktop.Host, 
 
 priv fn on(mut s: Library, move msg: Message, move cmds: ui.Cmds<Message>) -> ui.Cmds<Message> {
     let index = s.selected
-    let menu = s.folder_menu
-    let image_menu = s.image_menu
+    let menu_open = s.menu.is_some()
     if msg is .Advance(id) {
         if !s.slideshow || s.paused || id != s.slide_id { return move cmds }
+        if menu_open { cmds.after(std.time.seconds(5), .Advance(id)); return move cmds }
     }
-    s.folder_menu = 0
-    s.image_menu = false
+    s.menu = .None
     let rename = msg is .Rename
     match move msg {
         .Quit => cmds.quit()
@@ -197,11 +201,13 @@ priv fn on(mut s: Library, move msg: Message, move cmds: ui.Cmds<Message>) -> ui
             s.deselected = s.batch.is_empty()
             s.anchor = .None
         }
-        .ImageMenu(i) => {
-            if !s.batch.contains(i) && i != s.selected { select_asset(mut s, i) }
-            s.selected = i
-            s.deselected = false
-            s.image_menu = !image_menu || index != i
+        .ContextMenu(popup) => {
+            if popup.target is .Image(i) {
+                if !s.batch.contains(i) && i != s.selected { select_asset(mut s, i) }
+                s.selected = i
+                s.deselected = false
+            }
+            s.menu = .Some(move popup)
         }
         .ShowFile(reveal) => s.show_file = if reveal { 2 } else { 1 }
         .Trash => {
@@ -266,7 +272,7 @@ priv fn on(mut s: Library, move msg: Message, move cmds: ui.Cmds<Message>) -> ui
             if rename {
                 s.output.mode = .Rename
                 s.output.pattern = if s.batch.len() > 1 { "{name}_{n}" } else { "{name}" }
-                cmds.focus(ui.key("root").child("output").child("name"))
+                cmds.focus(root_id().child("output").child("name"))
             }
             if s.output.mode is .Import { s.output.mode = .Export; s.output.pattern = "{name}_{n}" }
             if s.batch.is_empty() { s.batch.push(s.selected) }
@@ -344,12 +350,11 @@ priv fn on(mut s: Library, move msg: Message, move cmds: ui.Cmds<Message>) -> ui
         .ExtendLeft(cols) => navigate(mut s, false, cols, 1, true, mut cmds)
         .MoveRow(forward, cols, extend) => navigate(mut s, forward, cols, cols, extend, mut cmds)
         .AddFolder => s.picking = true
-        .FolderMenu(id) => { if menu != id { s.folder_menu = id } }
         .RemoveFolder(id) => s.removing = id
         .Directory(path) => s.directory = move path
         .Refresh => s.refresh = true
         .Cancel => {
-            if menu != 0 || image_menu { return move cmds }
+            if menu_open { return move cmds }
             if s.shortcuts { s.shortcuts = false; return move cmds }
             if s.preview { s.preview = false; cmds.fullscreen() }
             else if s.review { s.review = false }
@@ -529,7 +534,7 @@ priv fn run(mut sh: ui.Window, mut state: Library, snapshot: bool) needs { ui.Wi
             scene.invalidate()
         }
         if state.preview || state.strip_end > 0 {
-            let width = if scene.rect_of(ui.key("root")) is .Some(rect) { rect.w } else { 1280.0 }
+            let width = if scene.rect_of(root_id()) is .Some(rect) { rect.w } else { 1280.0 }
             sync_strip(mut sh, mut state, width)
         }
         let kind = scene.step_with(state, mut sh, text, draw)

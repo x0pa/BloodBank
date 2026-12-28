@@ -1,5 +1,16 @@
 namespace bank
 
+priv fn root_id() -> ui.Id { ui.key("root") }
+
+priv fn context_click(event: ui.InputEvent) -> bool {
+    if event.kind is .Down { button: .Right, .. } { return true }
+    std.os.macos() && event.mods.ctrl && event.kind is .Down { button: .Left, .. }
+}
+
+priv fn popup_at(event: ui.InputEvent, target: MenuTarget) -> ui.Reply<Message> {
+    .Send(.ContextMenu(Popup { target: target.clone(), x: event.rect.x + event.x, y: event.rect.y + event.y }))
+}
+
 priv fn shade(n: u8) -> ui.Color { ui.Color.srgb(n, n, n+3, 1.0) }
 priv fn red() -> ui.Color { ui.Color.srgb(255, 74, 92, 1.0) }
 priv fn label(mut v: ui.View<Message>, key: str, text: str, size: f32, ink: ui.Color) {
@@ -36,14 +47,9 @@ priv fn sidebar(s: Library, mut v: ui.View<Message>) {
             let id = folder.id
             v.col("f$id", ui.Box { gap: 4.0 }) { mut v =>
                 action(mut v, "name", folder.name, s.folder == id, .Folder(id))
-                if s.folder_menu == id {
-                    action(mut v, "remove", "Remove from library", true, .RemoveFolder(id))
-                    action(mut v, "dismiss", "Cancel", false, .Cancel)
-                }
             }
             v.on_input { move event =>
-                if event.kind is .Down { button: .Right, .. } { return .Send(.FolderMenu(id)) }
-                if std.os.macos() && event.mods.ctrl && event.kind is .Down { button: .Left, .. } { return .Send(.FolderMenu(id)) }
+                if context_click(event) { return popup_at(event, .Folder(id)) }
                 .Pass
             }
         }
@@ -68,19 +74,54 @@ priv fn picture(a: Asset, mut v: ui.View<Message>, w: f32, h: f32) {
     let factor = std.num.min(w / a.width.to_f32(), h / a.height.to_f32())
     v.image("photo", ui.Size { w: a.width.to_f32() * factor, h: a.height.to_f32() * factor }, a.thumb)
 }
-priv fn image_actions(s: Library, mut v: ui.View<Message>) {
-    let a = s.assets[s.selected]
-    v.col("menu", ui.Box { w: .Hug, gap: 5.0, pad: ui.Insets.all(6.0), style: v.style(ui.Style { bg: .Some(shade(28)), radius: 8.0 }) }) { mut v =>
-        action(mut v, "preview", if s.preview { "Close preview" } else { "Preview" }, false, .TogglePreview)
-        action(mut v, "open", "Open", false, .ShowFile(false))
-        action(mut v, "reveal", "Show in folder", false, .ShowFile(true))
-        action(mut v, "favorite", if a.favorite { "Unfavorite" } else { "Favorite" }, false, .Favorite)
-        if !s.preview {
-            action(mut v, "metadata", "Metadata", false, .Metadata)
-            action(mut v, "rename", "Rename", false, .Rename)
+priv fn menu_item(mut v: ui.View<Message>, key: str, text: str, move msg: Message) {
+    let ink = if key == "trash" || key == "remove" { red() } else { shade(240) }
+    let style = v.style(ui.Style {
+        bg: .Some(shade(31)), hover_bg: .Some(shade(56)), color: .Some(ink),
+        radius: 5.0, pad: ui.Insets.xy(10.0, 0.0), font: ui.Font.sized(14.0, ui.FACE_USER)
+    })
+    v.button_box(key, text, .Fill, .Fixed { pt: 34.0 }, style, move msg)
+}
+
+priv fn context_menu(s: Library, popup: Popup, mut v: ui.View<Message>, w: f32, h: f32) {
+    let rows = if popup.target is .Folder(_) { 2.0 } else if s.preview { 6.0 } else { 8.0 }
+    let width = std.num.min(210.0, w - 12.0)
+    let height = std.num.min(12.0 + rows * 34.0, h - 12.0)
+    let x = if popup.x + width + 6.0 <= w { popup.x } else { popup.x - width }
+    let y = if popup.y + height + 6.0 <= h { popup.y } else { popup.y - height }
+    let inset = ui.Insets {
+        left: std.num.max(6.0, std.num.min(w - width - 6.0, x)),
+        top: std.num.max(6.0, std.num.min(h - height - 6.0, y)),
+        right: 0.0, bottom: 0.0
+    }
+    let layer = v.style(ui.Style { overlay: true, blocks_input: true, transition: .Snap })
+    let panel = v.style(ui.Style {
+        bg: .Some(shade(31)), border: .Some(shade(65)), border_w: 1.0, radius: 10.0,
+        shadow_blur: 18.0, shadow_alpha: 0.55, shadow_dy: 5.0, pad: ui.Insets.all(5.0)
+    })
+    v.stack("popup", ui.Box { h: .Fill, style: layer }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Cancel)
+        v.rect("backdrop", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.on_click(.Cancel)
+        v.on_input { move event => if context_click(event) { .Send(.Cancel) } else { .Pass } }
+        v.col("frame", ui.Box { h: .Fill, pad: inset }) { mut v =>
+            v.scroll("menu", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: panel }) { mut v =>
+                if popup.target is .Folder(id) {
+                    menu_item(mut v, "remove", "Remove from library", .RemoveFolder(id))
+                } else {
+                    menu_item(mut v, "preview", if s.preview { "Close preview" } else { "Preview" }, .TogglePreview)
+                    menu_item(mut v, "open", "Open", .ShowFile(false))
+                    menu_item(mut v, "reveal", "Show in folder", .ShowFile(true))
+                    menu_item(mut v, "favorite", if s.assets[s.selected].favorite { "Unfavorite" } else { "Favorite" }, .Favorite)
+                    if !s.preview {
+                        menu_item(mut v, "metadata", "Metadata", .Metadata)
+                        menu_item(mut v, "rename", "Rename", .Rename)
+                    }
+                    menu_item(mut v, "trash", "Move to Trash", .Trash)
+                }
+                menu_item(mut v, "dismiss", "Cancel", .Cancel)
+            }
         }
-        action(mut v, "trash", "Move to Trash", true, .Trash)
-        action(mut v, "dismiss", "Cancel", false, .Cancel)
     }
 }
 priv fn card(s: Library, i: u64, mut v: ui.View<Message>, width: f32) {
@@ -95,9 +136,8 @@ priv fn card(s: Library, i: u64, mut v: ui.View<Message>, width: f32) {
             picture(a, mut v, width - 12.0, h)
         }
         v.on_input { move event =>
-            if event.kind is .Down { button: .Right, .. } { return .Send(.ImageMenu(i)) }
+            if context_click(event) { return popup_at(event, .Image(i)) }
             if event.kind is .Down { button: .Left, clicks } {
-                if std.os.macos() && event.mods.ctrl { return .Send(.ImageMenu(i)) }
                 if event.mods.cmd { return .Send(.ToggleAsset(i)) }
                 return .Send(if clicks == 2 { .Open(i) } else { .Pick(i) })
             }
@@ -115,8 +155,8 @@ priv fn card(s: Library, i: u64, mut v: ui.View<Message>, width: f32) {
             color_mark(s, mut v, a.color)
             if a.favorite { v.space(); label(mut v, "heart", "♥", 16.0, red()) }
         }
-        if s.image_menu && s.selected == i { image_actions(s, mut v) }
     }
+    v.on_input { move event => if context_click(event) { popup_at(event, .Image(i)) } else { .Pass } }
 }
 priv fn gallery(s: Library, mut v: ui.View<Message>, available: f32) {
     let cols = std.num.max(1u64, (available / s.tile.to_f32()).to_u64())
@@ -217,6 +257,15 @@ priv fn filmstrip(s: Library, mut v: ui.View<Message>, width: f32) {
 priv fn draw(s: Library, mut v: ui.View<Message>) {
     let w = v.width()
     let h = v.height()
+    if s.menu is .Some(popup) {
+        v.stack("window", ui.Box.fill()) { mut v =>
+            draw_content(s, mut v, w, h)
+            context_menu(s, popup, mut v, w, h)
+        }
+    } else { draw_content(s, mut v, w, h) }
+}
+
+priv fn draw_content(s: Library, mut v: ui.View<Message>, w: f32, h: f32) {
     v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(shade(25)) }) }) { mut v =>
         v.key(.Escape, ui.Mods {}, .Cancel)
         if !s.shortcuts && !s.review && !s.grouping && !s.showing_metadata && !s.showing_output { bindings(s, mut v) }
@@ -255,19 +304,16 @@ priv fn draw(s: Library, mut v: ui.View<Message>) {
                     }
                 }
                 v.row("image", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                    let margin = if s.image_menu { 210.0 } else { 20.0 }
                     let zoom = 1.0 + s.zoom.to_f32() * 0.25
                     let reserved = if s.slideshow && !s.paused { 0.0 } else { 166.0 }
-                    picture(a, mut v, (w - margin) * zoom, std.num.max(1.0, h - reserved) * zoom)
-                    if s.image_menu { image_actions(s, mut v) }
+                    picture(a, mut v, (w - 20.0) * zoom, std.num.max(1.0, h - reserved) * zoom)
                 }
                 v.on_input { move event =>
                     if event.kind is .Wheel { dx, dy, .. } {
                         let delta = if dy != 0.0 { dy } else { dx }
                         if delta != 0.0 { return .Send(.Zoom(if delta > 0.0 { -1 } else { 1 })) }
                     }
-                    if event.kind is .Down { button: .Right, .. } { return .Send(.ImageMenu(s.selected)) }
-                    if std.os.macos() && event.mods.ctrl && event.kind is .Down { button: .Left, .. } { return .Send(.ImageMenu(s.selected)) }
+                    if context_click(event) { return popup_at(event, .Image(s.selected)) }
                     if event.kind is .Down { button: .Left, .. } { return .Send(.Zoom(0)) }
                     .Pass
                 }

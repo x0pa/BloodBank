@@ -90,7 +90,7 @@ test "gallery clicks, Shift arrows and full screen follow the displayed order" {
     let shell = ui.FakeShell {}
     let text = ui.OutlineText { advance: 8.5 }
     let _ = scene.step_with(state, mut shell, text, draw)
-    let grid = ui.key("root").child("workspace").child("gallery").child("grid")
+    let grid = root_id().child("workspace").child("gallery").child("grid")
     let media = grid.child("r0").child("asset1").child("media")
     let .Some(rect) = scene.rect_of(media) else { assert false; return }
     let x = rect.x + rect.w / 2.0
@@ -115,7 +115,7 @@ test "gallery clicks, Shift arrows and full screen follow the displayed order" {
     assert state.preview && state.selected == 1
     let _ = scene.step_with(state, mut shell, text, draw)
     assert shell.fullscreens == 1
-    let strip = ui.key("root").child("preview").child("filmstrip")
+    let strip = root_id().child("preview").child("filmstrip")
     let .Some(thumb) = scene.rect_of(strip.child("thumb2")) else { assert false; return }
     let tx = thumb.x + thumb.w / 2.0
     let ty = thumb.y + thumb.h / 2.0
@@ -132,7 +132,7 @@ test "gallery clicks, Shift arrows and full screen follow the displayed order" {
     assert !state.preview
     let _ = scene.step_with(state, mut shell, text, draw)
     assert shell.fullscreens == 2
-    let .Some(add) = scene.rect_of(ui.key("root").child("header").child("add")) else { assert false; return }
+    let .Some(add) = scene.rect_of(root_id().child("header").child("add")) else { assert false; return }
     let button_x = add.x + add.w / 2.0
     let button_y = add.y + add.h / 2.0
     scene.input_with(mut state, .Down { x: button_x, y: button_y }, draw, on)
@@ -189,23 +189,32 @@ test "context menus and keyboard commands respect text focus" {
     let shell = ui.FakeShell {}
     let text = ui.OutlineText { advance: 8.5 }
     let _ = scene.step_with(state, mut shell, text, draw)
-    let root = ui.key("root")
+    let root = root_id()
+    let menu = ui.key("window").child("popup").child("frame").child("menu")
     let workspace = root.child("workspace")
     let folder = workspace.child("side").child("f1")
     let .Some(row) = scene.rect_of(folder.child("name")) else { assert false; return }
     right_click(mut scene, mut state, row)
-    assert state.folder_menu == 1 && state.removing == 0
+    assert state.menu is .Some(_) && state.removing == 0
     let _ = scene.step_with(state, mut shell, text, draw)
-    assert scene.rect_of(folder.child("remove")).is_some()
+    assert scene.rect_of(menu.child("remove")).is_some()
+    let underlay = ui.key("window").child("root")
+    assert scene.rect_of(underlay.child("workspace").child("side").child("f1").child("name")) == .Some(row)
+    let .Some(panel) = scene.rect_of(menu) else { assert false; return }
+    assert (panel.x - (row.x + row.w / 2.0)).abs() < 1.0
+    assert (panel.y - (row.y + row.h / 2.0)).abs() < 1.0
     scene.input_with(mut state, .Key { key: .Escape }, draw, on)
     let _ = scene.step_with(state, mut shell, text, draw)
     let asset = workspace.child("gallery").child("grid").child("r0").child("asset1")
     let .Some(media) = scene.rect_of(asset.child("media")) else { assert false; return }
     right_click(mut scene, mut state, media)
-    assert state.image_menu && state.selected == 1
+    assert state.menu.is_some() && state.selected == 1
     let _ = scene.step_with(state, mut shell, text, draw)
-    assert scene.rect_of(asset.child("menu").child("trash")).is_some()
-    scene.input_with(mut state, .Key { key: .Escape }, draw, on)
+    assert scene.rect_of(menu.child("trash")).is_some()
+    assert scene.rect_of(underlay.child("workspace").child("gallery").child("grid").child("r0").child("asset1").child("media")) == .Some(media)
+    scene.input_with(mut state, .Down { x: 45.0, y: 100.0 }, draw, on)
+    scene.input_with(mut state, .Up { x: 45.0, y: 100.0 }, draw, on)
+    assert state.menu.is_none() && state.selected == 1
     let _ = scene.step_with(state, mut shell, text, draw)
     scene.input_with(mut state, .Key { key: .Home }, draw, on)
     assert state.selected == 0
@@ -213,6 +222,20 @@ test "context menus and keyboard commands respect text focus" {
     assert state.selected == 1
     scene.input_with(mut state, .Key { key: .Space }, draw, on)
     assert state.preview
+    let _ = scene.step_with(state, mut shell, text, draw)
+    let image = root.child("preview").child("image")
+    let .Some(view) = scene.rect_of(image) else { assert false; return }
+    right_click(mut scene, mut state, ui.Rect { x: 1270.0, y: view.y + view.h - 4.0, w: 2.0, h: 2.0 })
+    let _ = scene.step_with(state, mut shell, text, draw)
+    let .Some(edge) = scene.rect_of(menu) else { assert false; return }
+    assert edge.x + edge.w <= 1280.0 && edge.y + edge.h <= 820.0
+    assert scene.rect_of(underlay.child("preview").child("image")) == .Some(view)
+    let .Some(favorite) = scene.rect_of(menu.child("favorite")) else { assert false; return }
+    let fx = favorite.x + favorite.w / 2.0
+    let fy = favorite.y + favorite.h / 2.0
+    scene.input_with(mut state, .Down { x: fx, y: fy }, draw, on)
+    scene.input_with(mut state, .Up { x: fx, y: fy }, draw, on)
+    assert state.menu.is_none() && state.assets[1].favorite && state.preview
     let _ = scene.step_with(state, mut shell, text, draw)
     scene.input_with(mut state, .Key { key: .Space }, draw, on)
     assert !state.preview
