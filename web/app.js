@@ -35,7 +35,7 @@ function showScreen(index, inTour) {
   const screen = screens[index];
   const image = $(inTour ? "tourImage" : "galleryImage");
   image.src = "assets/" + screen.file + ".webp";
-  image.alt = "BloodRoom " + screen.title + " view";
+  image.alt = "Blood Room " + screen.title + " view";
   $(inTour ? "tourNote" : "galleryNote").textContent = screen.note;
   if (inTour) {
     current = index;

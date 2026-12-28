@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="bloodbank.png" width="88" height="88" alt="BloodRoom icon" />
-  <h1>BloodRoom</h1>
+  <img src="bloodbank.png" width="88" height="88" alt="Blood Room icon" />
+  <h1>Blood Room</h1>
   <p>A native digital asset manager built in <a href="https://github.com/anomalyco/blood">Blood</a>, with a WebAssembly browser preview.</p>
 
   <p>
@@ -38,18 +38,18 @@ Browse folders, compare images side by side, rate and color-label assets, organi
 
 | Path | Description |
 |---|---|
-| `native/app/` | Native BloodRoom desktop application and unit/UI tests |
+| `native/app/` | Native Blood Room desktop application and unit/UI tests |
 | `build/` | Blood build driver (`blood run`) that stages and compiles the native app |
 | `browser/` | Blood core compiled to WebAssembly (`bank.wasm`) for the web app |
 | `webapp/` | Interactive browser web app (`index.html`, `host.js`, `demo.css`, `bank.wasm`, samples) |
-| `web/` | BloodRoom website (`index.html`, `style.css`, `app.js`, `assets/`, `server/`) |
+| `web/` | Blood Room website (`index.html`, `style.css`, `app.js`, `assets/`, `server/`) |
 | `samples/` | Bundled Studio Samples photography set |
 | `packaging/` | macOS app bundle metadata (`Info.plist`) |
 
 ## Run a preview
 
 - **Linux x86-64** — download `BloodRoom-linux-x86_64.tar.gz` from [Releases](https://github.com/x0pa/BloodRoom/releases), extract, and run `BloodBank/native/bloodbank-native`. Keep `lib`, `samples`, and `native` together. Requires a Vulkan driver, Wayland or X11, XKB, XCB/RandR, FreeType, HarfBuzz, Fontconfig, Zenity, and GIO.
-- **macOS 15+ on Apple Silicon** — download `BloodRoom-macos-arm64.zip` from [Releases](https://github.com/x0pa/BloodRoom/releases), unzip, and open **BloodRoom**. The preview uses an ad hoc signature; public distribution requires Developer ID signing and notarization.
+- **macOS 15+ on Apple Silicon** — download `BloodRoom-macos-arm64.zip` from [Releases](https://github.com/x0pa/BloodRoom/releases), unzip, and open **Blood Room**. The preview uses an ad hoc signature; public distribution requires Developer ID signing and notarization.
 - **Windows x86-64 (experimental)** — wired up in CI via Blood v0.0.25's Windows toolchain; not yet published in Releases until the `pkg/ui` Windows build passes.
 - **Web app (`webapp/`)** — try it live at [x0pa.github.io/BloodRoom/webapp/](https://x0pa.github.io/BloodRoom/webapp/index.html) or download `BloodRoom-web.zip` and serve it over HTTP. No desktop library is uploaded.
 

@@ -82,7 +82,7 @@ jobs:
       - name: Make Apple Silicon app
         if: runner.os == 'macOS'
         run: |
-          app="releases/Blood Bank.app"
+          app="releases/Blood Room.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$RUNNER_TEMP/BloodBank.iconset"
           cp -R samples bloodbank.png "$app/Contents/Resources/"
           cp packaging/Info.plist "$app/Contents/"
