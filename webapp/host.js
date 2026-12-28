@@ -367,6 +367,45 @@ async function start() {
   $("zoom-btn").onclick = () => { zoomed = !zoomed; paintPreview(); };
   $("photo").onclick = () => { zoomed = !zoomed; paintPreview(); };
 
+  // Mobile bottom-nav & bottom-sheet drawers
+  const sidebarEl = document.querySelector(".sidebar");
+  const inspectorEl = $("inspector");
+  const backdropEl = $("sheet-backdrop");
+  const closeSheets = () => {
+    sidebarEl.classList.remove("mobile-open");
+    inspectorEl.classList.remove("mobile-open");
+    backdropEl.hidden = true;
+    $("m-filters").classList.remove("active");
+    $("m-inspect").classList.remove("active");
+  };
+  const openSheet = (el, tab) => {
+    const alreadyOpen = el.classList.contains("mobile-open");
+    closeSheets();
+    if (!alreadyOpen) {
+      el.classList.add("mobile-open");
+      backdropEl.hidden = false;
+      tab.classList.add("active");
+    }
+  };
+  backdropEl.onclick = closeSheets;
+  if ($("close-inspector")) $("close-inspector").onclick = closeSheets;
+  if ($("m-all")) $("m-all").onclick = () => {
+    viewMode = "all";
+    closeSheets();
+    $("m-all").classList.add("active");
+    $("m-fav").classList.remove("active");
+    renderAll();
+  };
+  if ($("m-fav")) $("m-fav").onclick = () => {
+    viewMode = "fav";
+    closeSheets();
+    $("m-fav").classList.add("active");
+    $("m-all").classList.remove("active");
+    renderAll();
+  };
+  if ($("m-filters")) $("m-filters").onclick = () => openSheet(sidebarEl, $("m-filters"));
+  if ($("m-inspect")) $("m-inspect").onclick = () => openSheet(inspectorEl, $("m-inspect"));
+
   // Keyboard shortcuts matching desktop app
   document.addEventListener("keydown", (e) => {
     const tag = e.target.tagName;

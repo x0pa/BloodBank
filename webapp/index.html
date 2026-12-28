@@ -72,6 +72,10 @@
     </main>
 
     <aside id="inspector" class="inspector" aria-label="Asset inspector">
+      <div class="sheet-header">
+        <strong>Inspector</strong>
+        <button id="close-inspector" class="btn" type="button" aria-label="Close inspector">Done</button>
+      </div>
       <div id="inspector-empty" class="inspector-empty">Select an asset to inspect.</div>
       <div id="inspector-content" class="inspector-content" hidden>
         <div class="inspector-preview">
@@ -102,6 +106,14 @@
       </div>
     </aside>
   </div>
+
+  <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+  <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile navigation">
+    <button id="m-all" class="m-tab active" type="button"><span class="m-icon">▦</span><span>Library</span></button>
+    <button id="m-fav" class="m-tab" type="button"><span class="m-icon">♥</span><span>Favorites</span></button>
+    <button id="m-filters" class="m-tab" type="button"><span class="m-icon">⌕</span><span>Filters</span></button>
+    <button id="m-inspect" class="m-tab" type="button"><span class="m-icon">ⓘ</span><span>Inspect</span></button>
+  </nav>
 
   <dialog id="preview" class="preview-dialog" aria-label="Full-screen preview">
     <div class="preview-bar">
