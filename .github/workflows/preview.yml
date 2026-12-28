@@ -20,9 +20,6 @@ jobs:
             target: macos-arm64
             digest: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
     env:
-      BLOOD_SOURCE: ${{ github.workspace }}/.blood/blood
-      WGPU_NATIVE: ${{ github.workspace }}/.blood/wgpu
-      XDG_CACHE_HOME: ${{ github.workspace }}/.blood/cache
       BLOOD_CPU: generic
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -30,6 +27,10 @@ jobs:
           persist-credentials: false
       - name: Set up Blood 0.0.25
         run: |
+          export BLOOD_SOURCE="$RUNNER_TEMP/blood"
+          echo "BLOOD_SOURCE=$BLOOD_SOURCE" >> "$GITHUB_ENV"
+          echo "WGPU_NATIVE=$RUNNER_TEMP/wgpu" >> "$GITHUB_ENV"
+          echo "XDG_CACHE_HOME=$RUNNER_TEMP/cache" >> "$GITHUB_ENV"
           archive=blood-0.0.25-${{ matrix.target }}.tar.gz
           curl -fLsS --retry 3 "https://github.com/anomalyco/blood/releases/download/v0.0.25/$archive" -o "$archive"
           echo "${{ matrix.digest }}  $archive" | shasum -a 256 -c -
