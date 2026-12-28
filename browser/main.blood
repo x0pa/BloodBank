@@ -1,0 +1,38 @@
+namespace bankdemo
+
+// The host stores one value per local image. Bits 0–2 hold stars, bit 3
+// holds the favorite flag and bits 4–6 hold the color label.
+@export("bank_edit")
+pub fn edit(current: u32, action: u32, value: u32) -> u32 {
+    if action == 1 && value <= 5 {
+        let stars = if (current & 7) == value { 0u32 } else { value }
+        return (current & 120) | stars
+    }
+    if action == 2 { return current ^ 8 }
+    if action == 3 && value <= 6 {
+        let color = if (current >> 4) == value { 0u32 } else { value }
+        return (current & 15) | (color << 4)
+    }
+    current
+}
+
+@export("bank_matches")
+pub fn matches(current: u32, stars: u32, favorite: bool, color: u32) -> bool {
+    (current & 7) >= stars && (!favorite || (current & 8) != 0) && (color == 0 || (current >> 4) == color)
+}
+
+@export("bank_step")
+pub fn step(index: u32, count: u32, previous: bool) -> u32 {
+    if count == 0 { return 0 }
+    if previous { return if index == 0 { count - 1 } else { index - 1 } }
+    (index + 1) % count
+}
+
+test "ratings, colors and favorites combine and toggle independently" {
+    let item = edit(edit(edit(0, 1, 4), 2, 0), 3, 2)
+    assert matches(item, 4, true, 2)
+    assert !matches(item, 5, true, 2)
+    assert !matches(item, 4, true, 1)
+    assert edit(edit(edit(item, 1, 4), 2, 0), 3, 2) == 0
+    assert step(0, 3, true) == 2 && step(2, 3, false) == 0
+}

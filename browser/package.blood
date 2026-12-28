@@ -1,0 +1,4 @@
+Package {
+    name: "bankdemo"
+    ffi: Ffi { symbols: ["bank_*"] }
+}

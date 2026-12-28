@@ -561,7 +561,8 @@ pub fn main() -> u8 {
         let state = load(path) catch { _ => return 1 }
         if state.folders.len() == 1 { state.folder = state.folders[0].id }
         let base = std.path.parent(executable) ?? "."
-        let samples = std.path.join(base, "../samples")
+        let resources = if std.os.macos() && base.ends_with("/Contents/MacOS") { std.path.join(base, "../Resources") } else { std.path.join(base, "..") }
+        let samples = std.path.join(resources, "samples")
         if state.needs_samples && (std.sys.Fs.exists(samples) ?? false) {
             if scan(path, samples) { state = load(path) catch { _ => return 1 } }
         }
@@ -569,7 +570,7 @@ pub fn main() -> u8 {
         if !sh.is_open() { return 2 }
         defer sh.close()
         state.window_controls = std.os.linux() && wayland && desktop.contains("GNOME")
-        state.palette = palette(mut sh, std.path.join(base, "../bloodbank.png"))
+        state.palette = palette(mut sh, std.path.join(resources, "bloodbank.png"))
         run(mut sh, mut state, args.contains("--headless-render"))
         0
     }

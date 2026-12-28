@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Studio Samples · Blood Bank</title>
+  <link rel="icon" href="../assets/bloodbank.png">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="demo.css">
+  <script type="module" src="host.js"></script>
+</head>
+<body class="demo">
+  <header>
+    <a href="../index.html"><img width="28" height="28" src="../assets/bloodbank.png" alt="">Blood Bank</a>
+    <span>Browser preview</span>
+    <a href="https://github.com/x0pa/BloodBank/releases">Desktop downloads ↗</a>
+  </header>
+  <main>
+    <h1>Studio Samples</h1>
+    <p>Explore the sample library. Your ratings and labels stay in this browser.</p>
+    <div class="filters">
+      <label>Minimum rating <select id="rating"><option value="0">Any</option><option value="1">1 star</option><option value="2">2 stars</option><option value="3">3 stars</option><option value="4">4 stars</option><option value="5">5 stars</option></select></label>
+      <label>Color <select id="color"></select></label>
+      <label><input id="favorite" type="checkbox"> Favorites</label>
+      <output id="count" aria-live="polite">Loading…</output>
+    </div>
+    <div id="library"></div>
+  </main>
+  <dialog id="preview" aria-label="Image preview">
+    <div class="bar"><strong id="name"></strong><button id="close">Close ×</button></div>
+    <img id="photo" alt="">
+    <div class="bar"><button id="prev" aria-label="Previous image">←</button><div id="edits"></div><button id="next" aria-label="Next image">→</button></div>
+  </dialog>
+</body>
+</html>

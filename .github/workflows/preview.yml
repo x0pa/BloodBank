@@ -59,6 +59,16 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then export BLOOD_CC="$PWD/wgpu-clang"; fi
           blood check app
           blood test app
+      - name: Build browser preview
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p releases
+          cd browser
+          blood test
+          blood build bankdemo --cdylib --target wasm32-unknown-unknown -o ../web/demo/bank.wasm
+          cd ..
+          cp -R samples web/demo/
+          zip -q -r releases/BloodBank-web.zip web/index.html web/*.css web/*.js web/assets web/demo
       - name: Make Linux archive
         if: runner.os == 'Linux'
         run: |
@@ -74,7 +84,7 @@ jobs:
         run: |
           app="releases/Blood Bank.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$RUNNER_TEMP/BloodBank.iconset"
-          cp -R samples bloodbank.png "$app/Contents/"
+          cp -R samples bloodbank.png "$app/Contents/Resources/"
           cp packaging/Info.plist "$app/Contents/"
           cp native/bloodbank-native "$app/Contents/MacOS/"
           for n in 16 32 128 256 512; do
@@ -90,4 +100,10 @@ jobs:
         with:
           name: ${{ matrix.target }}
           path: releases/BloodBank-${{ matrix.target }}.*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: runner.os == 'Linux'
+        with:
+          name: browser
+          path: releases/BloodBank-web.zip
           if-no-files-found: error
